@@ -79,19 +79,19 @@ class RetirementForecastResult:
 
 
 def load_historical_data(csv_path: str) -> pd.DataFrame:
-    path = Path(csv_path)
+    path: Path = Path(csv_path)
     if not path.exists():
         raise FileNotFoundError(f"Historical returns file not found: {path}")
 
-    df = pd.read_csv(path, parse_dates=["date"])
+    df: pd.DataFrame = pd.read_csv(path, parse_dates=["date"])
     df = df.sort_values("date").reset_index(drop=True)
 
-    required_cols = {"date", "nominal_return", "inflation"}
-    missing_cols = required_cols - set(df.columns)
+    required_cols: set = {"date", "nominal_return", "inflation"}
+    missing_cols: set = required_cols - set(df.columns)
     if missing_cols:
         raise ValueError(f"CSV is missing required column(s): {sorted(missing_cols)}")
 
-    n_before = len(df)
+    n_before: int = len(df)
     df = df.dropna(subset=["nominal_return", "inflation"]).reset_index(drop=True)
     if len(df) < n_before:
         logger.warning("Dropped %d row(s) with missing values.", n_before - len(df))
@@ -101,7 +101,9 @@ def load_historical_data(csv_path: str) -> pd.DataFrame:
             "Duplicate dates found in input CSV; expected one row per month."
         )
 
-    expected = pd.date_range(df["date"].min(), df["date"].max(), freq="MS")
+    expected: pd.DatetimeIndex = pd.date_range(
+        df["date"].min(), df["date"].max(), freq="MS"
+    )
     missing_months = expected.difference(df["date"])
     if len(missing_months) > 0:
         logger.warning(
@@ -129,7 +131,7 @@ def block_bootstrap_paths(
         )
 
     max_start = n - block_length + 1
-    n_blocks_needed = -(-horizon_months // block_length)
+    n_blocks_needed: int = -(-horizon_months // block_length)
 
     starts = rng.integers(0, max_start, size=(n_simulations, n_blocks_needed))
     offsets = np.arange(block_length)
@@ -195,7 +197,7 @@ def summarize_terminal_wealth(
     terminal_real_wealth: np.ndarray,
     percentiles: Sequence[int] = (5, 10, 25, 50, 75, 90, 95),
 ) -> pd.DataFrame:
-    values = np.percentile(terminal_real_wealth, percentiles)
+    values: np.ndarray = np.percentile(terminal_real_wealth, percentiles)
     summary = pd.DataFrame(
         {
             "percentile": list(percentiles),
@@ -232,8 +234,8 @@ def run_retirement_forecast(
     if csv_path is not None:
         config = replace(config, csv_path=csv_path)
 
-    history = load_historical_data(config.csv_path)
-    rng = np.random.default_rng(config.random_seed)
+    history: pd.DataFrame = load_historical_data(config.csv_path)
+    rng: np.random.Generator = np.random.default_rng(config.random_seed)
 
     initial_balance = (
         initial_balance
