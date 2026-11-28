@@ -17,6 +17,8 @@ def parse_money(value: object) -> float | None:
             f"Expected a money string or number, got {type(value).__name__}."
         )
     text: str = value.strip()
+    if not text:
+        return None
     text = text.replace("$", "").replace(",", "")
     if text.startswith("(") and text.endswith(")"):
         text = "-" + text[1:-1]
