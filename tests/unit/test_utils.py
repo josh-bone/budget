@@ -1,6 +1,6 @@
 import pytest
 
-from budget.utils import parse_money
+from budget.utils import normalize_account_name, parse_money
 
 
 @pytest.mark.parametrize(
@@ -31,3 +31,16 @@ def test_blank_money_is_none(value):
 def test_invalid_money_raises(value):
     with pytest.raises(ValueError, match="parse|Expected"):
         parse_money(value)
+
+
+@pytest.mark.parametrize(
+    "name, expected_result",
+    [
+        ("my cc", "my credit card"),
+        ("CAPSLOCK", "capslock"),
+        ("CitiBank HYSA", "citibank high yield savings account"),
+    ],
+    ids=["converts cc acronym", "capital to lowercase", "converts hysa acronym"],
+)
+def test_normalize_account_name(name: str, expected_result: str) -> None:
+    assert normalize_account_name(name) == expected_result

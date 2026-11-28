@@ -18,3 +18,13 @@ def parse_money(value: object) -> float | None:
         return float(text)
     except ValueError:
         raise ValueError(f"Cannot parse money value {value!r}.") from None
+
+
+def normalize_account_name(original_name: str) -> str:
+    lowercase = original_name.lower()
+    updated = lowercase.replace(" cc", " credit card")
+    updated = updated.replace(" hysa", " high yield savings account")
+    updated = updated.replace(" hsa", " health savings account")
+    updated = updated.replace(" fsa", " flexible spending account")
+
+    return updated
