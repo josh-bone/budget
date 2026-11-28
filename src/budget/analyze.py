@@ -107,7 +107,7 @@ def _evaluate_derived(
     Returns None if any operand is None or the expression can't be parsed.
     """
     expression = expression.strip()
-    match = re.fullmatch(
+    match: re.Match[str] | None = re.fullmatch(
         r"([A-Za-z_][A-Za-z0-9_]*)\s*([+*/-])\s*([A-Za-z_][A-Za-z0-9_]*)",
         expression,
     )
@@ -129,8 +129,9 @@ def _evaluate_derived(
             )
             return None
         return left / right
-    logger.warning(f"Could not evaluate derived expression: '{expression}'")
-    return None
+    else:
+        logger.warning(f"Could not evaluate derived expression: '{expression}'")
+        return None
 
 
 def build_budget(
@@ -143,7 +144,9 @@ def build_budget(
 
     summary_config is optional — if absent, summary is an empty dict.
     """
-    sections = build_sections(cells_config, cell_values)
-    summary = build_summary(sections, summary_config) if summary_config else {}
+    sections: dict[str, list[dict]] = build_sections(cells_config, cell_values)
+    summary: dict[str, float | None] = (
+        build_summary(sections, summary_config) if summary_config else {}
+    )
 
     return {**sections, "summary": summary}
