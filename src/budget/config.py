@@ -3,9 +3,7 @@ import tomllib
 from pathlib import Path
 from typing import Any
 
-
-class ConfigError(Exception):
-    pass
+from budget.exceptions import ConfigError
 
 
 def get_env(key: str) -> str:

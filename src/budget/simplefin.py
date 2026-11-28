@@ -21,6 +21,7 @@ import requests
 
 from budget.balances_db import reserve_simplefin_request
 from budget.config import get_env, load_toml
+from budget.exceptions import SimpleFINError
 
 _FETCH_TIMEOUT = int(os.environ.get("BUDGET_FETCH_TIMEOUT", 15))
 _DEFAULT_DAILY_REQUEST_LIMIT = 24
@@ -41,10 +42,6 @@ def _daily_request_limit() -> int:
     if limit < 1:
         raise SimpleFINError("SIMPLEFIN_DAILY_REQUEST_LIMIT must be a positive integer")
     return limit
-
-
-class SimpleFINError(Exception):
-    """An error communicating with SimpleFIN, without credential-bearing URLs."""
 
 
 def _request_error(action: str, exc: Exception) -> SimpleFINError:
