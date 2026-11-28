@@ -84,16 +84,18 @@ async function refreshSpend(section) {
   if (data.breakdown.length) {
     const list = legend ?? document.createElement("ul");
     list.className = "legend";
-    list.replaceChildren(...data.breakdown.map((item) => {
-      const entry = document.createElement("li");
-      const swatch = document.createElement("span");
-      swatch.className = "swatch";
-      swatch.style.backgroundColor = item.color;
-      const label = document.createElement("span");
-      label.textContent = `${item.name}: $${money(item.amount)} (${item.percent.toFixed(1)}%)`;
-      entry.append(swatch, label);
-      return entry;
-    }));
+    list.replaceChildren(
+      ...data.breakdown.map((item) => {
+        const entry = document.createElement("li");
+        const swatch = document.createElement("span");
+        swatch.className = "swatch";
+        swatch.style.backgroundColor = item.color;
+        const label = document.createElement("span");
+        label.textContent = `${item.name}: $${money(item.amount)} (${item.percent.toFixed(1)}%)`;
+        entry.append(swatch, label);
+        return entry;
+      })
+    );
     if (!legend) empty?.replaceWith(list);
   } else if (!empty) {
     const message = document.createElement("p");
@@ -160,7 +162,8 @@ function initCategoryEditing() {
           body: new FormData(form)
         });
         const result = await response.json();
-        if (!response.ok || "error" in result) throw new Error("error" in result ? result.error : "Update failed");
+        if (!response.ok || "error" in result)
+          throw new Error("error" in result ? result.error : "Update failed");
         row.querySelector(".manual")?.remove();
         if (result.manual) {
           const badge = document.createElement("span");
@@ -172,10 +175,12 @@ function initCategoryEditing() {
         const reset = row.querySelector(".reset-form");
         if (reset) reset.style.display = result.manual ? "inline" : "none";
         const activeCategory = new URLSearchParams(window.location.search).get("category_id");
-        if (activeCategory && (activeCategory === "uncategorized" ? result.category_id !== null : String(result.category_id) !== activeCategory)) row.remove();
+        if (activeCategory && (activeCategory === "uncategorized" ? result.category_id !== null : String(result.category_id) !== activeCategory))
+          row.remove();
         if (!document.querySelector("tbody tr")) {
           const body = document.querySelector("tbody");
-          if (body) body.innerHTML = '<tr><td colspan="6">No transactions match these filters.</td></tr>';
+          if (body)
+            body.innerHTML = '<tr><td colspan="6">No transactions match these filters.</td></tr>';
         }
         const count = document.querySelector("body > p.muted");
         if (count && row.isConnected === false) {
@@ -223,7 +228,9 @@ function initTrend() {
         context.fillText(`$${Math.round(value).toLocaleString()}`, pad.left - 8, yy + 3);
       }
       context.beginPath();
-      data.forEach((point, index) => index ? context.lineTo(x(index), y(point.amount)) : context.moveTo(x(index), y(point.amount)));
+      data.forEach(
+        (point, index) => index ? context.lineTo(x(index), y(point.amount)) : context.moveTo(x(index), y(point.amount))
+      );
       context.strokeStyle = "#2c5f8a";
       context.lineWidth = 2;
       context.stroke();
