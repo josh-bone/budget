@@ -1,8 +1,11 @@
 import argparse
 import logging
 from dataclasses import replace
+from typing import Any
 
+import pandas as pd
 from dotenv import load_dotenv
+from googleapiclient.discovery import Resource
 
 from budget.analyze import build_budget
 from budget.balances_db import (
@@ -14,10 +17,9 @@ from budget.config import ConfigError, get_env, load_toml
 from budget.display import print_section
 from budget.retirement_forecast import (
     RetirementForecastConfig,
+    RetirementForecastResult,
     run_retirement_forecast,
 )
-from googleapiclient.discovery import Resource
-
 from budget.sheets import build_service, fetch_cells, get_balances_df, list_sheet_names
 from budget.simplefin import claim_setup_token, get_accounts, get_transactions
 
@@ -153,13 +155,15 @@ def main():
         return
 
     if args.command == "transactions":
-        accounts = get_transactions(start_date=args.start_date, end_date=args.end_date)
-        count = insert_simplefin_transactions(accounts)
+        accounts: pd.DataFrame = get_transactions(
+            start_date=args.start_date, end_date=args.end_date
+        )
+        count: int = insert_simplefin_transactions(accounts)
         print(f"Saved {count} transaction(s) across {len(accounts)} mapped account(s).")
         return
 
-    key_file = get_env("GOOGLE_SERVICE_ACCOUNT_KEY")
-    spreadsheet_id = get_env("SPREADSHEET_ID")
+    key_file: str = get_env("GOOGLE_SERVICE_ACCOUNT_KEY")
+    spreadsheet_id: str = get_env("SPREADSHEET_ID")
 
     if args.command == "import-balances":
         logger.info("Fetching balance history from Google Sheets...")
@@ -171,7 +175,7 @@ def main():
         )
         return
 
-    config = load_toml()
+    config: dict[str, Any] = load_toml()
     cells_config = config.get("cells", {})
     summary_config = config.get("summary", {})
     sheet_pattern = config.get("spreadsheet", {}).get("sheet_pattern")
@@ -194,8 +198,10 @@ def main():
 
         for sheet in list_sheet_names(service, spreadsheet_id, pattern=sheet_pattern):
             logger.info(f"Fetching {len(all_refs)} cell(s) from sheet '{sheet}'...")
-            cell_values = fetch_cells(service, spreadsheet_id, sheet, all_refs)
-            budget = build_budget(cells_config, cell_values, summary_config)
+            cell_values: dict[str, float | None] = fetch_cells(
+                service, spreadsheet_id, sheet, all_refs
+            )
+            budget: dict = build_budget(cells_config, cell_values, summary_config)
 
             print(f"\n{'═' * 45}")
             print(f"  {sheet}")
@@ -226,7 +232,9 @@ def main():
                 cell_values = fetch_cells(
                     service, spreadsheet_id, latest_sheet, all_refs
                 )
-                latest_budget = build_budget(cells_config, cell_values, summary_config)
+                latest_budget: dict = build_budget(
+                    cells_config, cell_values, summary_config
+                )
 
         account_patterns = (
             tuple(s.strip() for s in args.account_patterns.split(",") if s.strip())
@@ -249,7 +257,7 @@ def main():
             else None
         )
 
-        result = run_retirement_forecast(
+        result: RetirementForecastResult = run_retirement_forecast(
             config=forecast_config,
             initial_balance=args.initial_balance
             if args.initial_balance is not None

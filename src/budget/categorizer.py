@@ -69,7 +69,7 @@ def categorize_unassigned(connection: sqlite3.Connection) -> int:
         "SELECT account_id, transaction_id, description, amount, category_id, rule_id, "
         "is_manual_category FROM transactions WHERE is_manual_category = 0"
     ).fetchall()
-    changed = 0
+    changed: int = 0
     for (
         account_id,
         transaction_id,

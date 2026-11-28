@@ -39,8 +39,8 @@ class BudgetCache:
         self.lock = threading.RLock()
 
     def get(self) -> dict | None:
-        ttl = _get_ttl()
-        entry = self._entry
+        ttl: int = _get_ttl()
+        entry: _CacheEntry | None = self._entry
         if entry and entry.is_fresh(ttl):
             age = int(time.monotonic() - entry.fetched_at)
             logger.info(f"Cache hit (age {age}s, TTL {ttl}s)")
@@ -57,7 +57,7 @@ class BudgetCache:
 
     @property
     def fetched_at(self) -> float | None:
-        entry = self._entry
+        entry: _CacheEntry | None = self._entry
         return entry.fetched_at if entry else None
 
 
