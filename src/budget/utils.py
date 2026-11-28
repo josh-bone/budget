@@ -16,9 +16,7 @@ def parse_money(value: object) -> float | None:
         raise ValueError(
             f"Expected a money string or number, got {type(value).__name__}."
         )
-    text = value.strip()
-    if not text:
-        return None
+    text: str = value.strip()
     text = text.replace("$", "").replace(",", "")
     if text.startswith("(") and text.endswith(")"):
         text = "-" + text[1:-1]
@@ -30,7 +28,7 @@ def parse_money(value: object) -> float | None:
 
 def normalize_account_name(original_name: str) -> str:
     """Convert account names to a standardized lowercase format without abbreviations"""
-    updated = original_name.lower()
+    updated: str = original_name.strip().lower()
     for k, v in ACCOUNT_ABBREVIATIONS.items():
         updated = updated.replace(k, v)
     return updated
