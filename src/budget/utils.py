@@ -1,3 +1,11 @@
+ACCOUNT_ABBREVIATIONS = {
+    " cc": " credit card",
+    " hysa": " high yield savings account",
+    " hsa": " health savings account",
+    " fsa": " flexible spending account",
+}
+
+
 def parse_money(value: object) -> float | None:
     """Parse a money value, accepting common currency and accounting notation."""
     if value is None:
@@ -21,10 +29,8 @@ def parse_money(value: object) -> float | None:
 
 
 def normalize_account_name(original_name: str) -> str:
-    lowercase = original_name.lower()
-    updated = lowercase.replace(" cc", " credit card")
-    updated = updated.replace(" hysa", " high yield savings account")
-    updated = updated.replace(" hsa", " health savings account")
-    updated = updated.replace(" fsa", " flexible spending account")
-
+    """Convert account names to a standardized lowercase format without abbreviations"""
+    updated = original_name.lower()
+    for k, v in ACCOUNT_ABBREVIATIONS.items():
+        updated = updated.replace(k, v)
     return updated
