@@ -8,16 +8,6 @@ without duplicating the full implementation.
 
 # The project root (where ``app.py`` lives) is added to ``sys.path`` when the
 # test runner executes from the repository root, so a plain import works.
-"""Package wrapper for the top‑level Flask application.
-
-The test suite expects ``budget.app`` to expose the Flask ``app`` instance.
-The actual application is defined in the repository root ``app.py``. This module
-simply imports and re‑exports that ``app`` object so ``import budget.app`` works
-without duplicating the full implementation.
-"""
-
-# The project root (where ``app.py`` lives) is added to ``sys.path`` when the
-# test runner executes from the repository root, so a plain import works.
 # However, because ``src`` is on the import path, ``import app`` tries to find a
 # top‑level module named ``app`` inside ``src``, which does not exist. To load
 # the real Flask application defined at the repository root, we load it by file
