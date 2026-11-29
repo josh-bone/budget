@@ -1,3 +1,5 @@
+from datetime import date, datetime
+
 ACCOUNT_ABBREVIATIONS = {
     " cc": " credit card",
     " hysa": " high yield savings account",
@@ -43,3 +45,29 @@ def normalize_account_name(original_name: str) -> str:
     for k, v in ACCOUNT_ABBREVIATIONS.items():
         updated = updated.replace(k, v)
     return updated
+
+
+def as_date(value: date | datetime | str) -> date:
+    """Normalize a date, datetime, or ISO date/datetime string to a ``date``.
+
+    Args:
+        value: Date value to normalize.
+
+    Returns:
+        The corresponding ``datetime.date`` instance.
+
+    Raises:
+        TypeError: If ``value`` is not a ``date``, ``datetime``, or ``str``.
+        ValueError: If a string cannot be parsed as an ISO date or datetime.
+    """
+    if isinstance(value, datetime):
+        return value.date()
+    if isinstance(value, date):
+        return value
+    if isinstance(value, str):
+        text = value.strip()
+        try:
+            return date.fromisoformat(text)
+        except ValueError:
+            return datetime.fromisoformat(text).date()
+    raise TypeError(f"Expected date, datetime, or str, got {type(value).__name__}")

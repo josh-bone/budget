@@ -10,7 +10,7 @@ from typing import Any
 
 import pandas as pd
 
-from budget.utils import parse_money
+from budget.utils import as_date, parse_money
 
 logger = logging.getLogger(__name__)
 
@@ -266,22 +266,6 @@ def reserve_simplefin_request(
         connection.close()
 
 
-def _as_date(value: date | datetime | str) -> str:
-    """Normalize a date, datetime, or ISO date string to an ISO date string.
-
-    Args:
-        value: Date value to normalize.
-
-    Returns:
-        Date formatted as ``YYYY-MM-DD``.
-    """
-    if isinstance(value, datetime):
-        value = value.date()
-    if isinstance(value, date):
-        return value.isoformat()
-    return date.fromisoformat(value).isoformat()
-
-
 def insert_balance_snapshots(
     snapshots: Iterable[Mapping[str, Any]],
     snapshot_date: date | datetime | str | None = None,
@@ -304,7 +288,7 @@ def insert_balance_snapshots(
     Raises:
         ValueError: If any snapshot is missing an account or amount.
     """
-    default_date = _as_date(snapshot_date or date.today())
+    default_date = as_date(snapshot_date or date.today())
     rows = []
     for snapshot in snapshots:
         account = snapshot.get("Account", snapshot.get("name"))
@@ -312,7 +296,7 @@ def insert_balance_snapshots(
         row_date = snapshot.get("Date", snapshot.get("date", default_date))
         if account is None or amount is None:
             raise ValueError("Each snapshot must include an account and amount")
-        rows.append((str(account), _as_date(row_date), float(amount), source))
+        rows.append((str(account), as_date(row_date).isoformat(), float(amount), source))
 
     connection = _connect(db_path)
     try:

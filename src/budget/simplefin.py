@@ -22,6 +22,7 @@ import requests
 from budget.balances_db import reserve_simplefin_request
 from budget.config import get_env, load_toml
 from budget.exceptions import SimpleFINError
+from budget.utils import as_date
 
 _FETCH_TIMEOUT = int(os.environ.get("BUDGET_FETCH_TIMEOUT", 15))
 _DEFAULT_DAILY_REQUEST_LIMIT = 24
@@ -205,14 +206,8 @@ def get_transactions(
             account_owners = simplefin_config.get("account_owners", {})
     try:
         today = date.today()
-        end = date.fromisoformat(end_date) if isinstance(end_date, str) else end_date
-        start = (
-            date.fromisoformat(start_date)
-            if isinstance(start_date, str)
-            else start_date
-        )
-        end = end or today + timedelta(days=1)
-        start = start or end - timedelta(days=90)
+        end = as_date(end_date) if end_date is not None else today + timedelta(days=1)
+        start = as_date(start_date) if start_date is not None else end - timedelta(days=90)
         if start >= end:
             raise ValueError("invalid date window")
         parts = urlsplit(access_url)

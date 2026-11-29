@@ -1,6 +1,8 @@
+from datetime import date, datetime
+
 import pytest
 
-from budget.utils import normalize_account_name, parse_money
+from budget.utils import as_date, normalize_account_name, parse_money
 
 
 @pytest.mark.parametrize(
@@ -44,3 +46,29 @@ def test_invalid_money_raises(value):
 )
 def test_normalize_account_name(name: str, expected_result: str) -> None:
     assert normalize_account_name(name) == expected_result
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        (date(2026, 1, 15), date(2026, 1, 15)),
+        (datetime(2026, 1, 15, 14, 30), date(2026, 1, 15)),
+        ("2026-01-15", date(2026, 1, 15)),
+        ("  2026-01-15  ", date(2026, 1, 15)),
+        ("2026-01-15T14:30:00", date(2026, 1, 15)),
+    ],
+)
+def test_as_date(value, expected):
+    assert as_date(value) == expected
+
+
+@pytest.mark.parametrize("value", ["", "not-a-date", "01/15/2026"])
+def test_as_date_invalid_string_raises(value):
+    with pytest.raises(ValueError):
+        as_date(value)
+
+
+@pytest.mark.parametrize("value", [None, 123, object()])
+def test_as_date_invalid_type_raises(value):
+    with pytest.raises(TypeError, match="Expected date, datetime, or str"):
+        as_date(value)
