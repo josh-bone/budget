@@ -135,3 +135,25 @@ def test_approved_refund_reporting_undo_and_import_upsert(tmp_path, monkeypatch)
     )
     assert response.status_code == 302
     assert _connect(path).execute("SELECT COUNT(*) FROM refunds").fetchone() == (0,)
+
+
+def test_negative_window_raises_and_transfer_categories_excluded(tmp_path):
+    import pytest
+
+    db, _ = setup_db(tmp_path)
+    with pytest.raises(ValueError, match="non-negative"):
+        suggest_refund_pairs(db, window_days=-1)
+
+    transfer_cat = db.execute(
+        "INSERT INTO categories(name, is_transfer) VALUES ('Transfer', 1)"
+    ).lastrowid
+    add(db, "xfer-out", -50, 0, category=transfer_cat)
+    add(db, "xfer-in", 50, 1, category=transfer_cat)
+    add(db, "normal-purchase", -50, 0)
+    assert suggest_refund_pairs(db) == []
+
+    # Transfer-categorized purchase is also excluded even when credit is uncategorized
+    add(db, "normal-credit", 25, 2)
+    add(db, "xfer-purchase", -25, 1, category=transfer_cat)
+    assert suggest_refund_pairs(db) == []
+    db.close()

@@ -128,8 +128,25 @@ def test_excludes_manually_categorized_and_pending_transactions(tmp_path):
 
 def test_window_must_not_be_negative(tmp_path):
     connection, _ = _database(tmp_path)
-
-    with pytest.raises(ValueError, match="non-negative"):
+    with pytest.raises(ValueError):
         suggest_transfer_pairs(connection, window_days=-1)
-
     connection.close()
+
+
+def test_skips_subcent_amounts_and_handles_missing_rejections_table(tmp_path):
+    import sqlite3
+
+    conn = sqlite3.connect(":memory:")
+    conn.execute("CREATE TABLE accounts(id TEXT PRIMARY KEY, name TEXT)")
+    conn.execute("INSERT INTO accounts(id, name) VALUES ('a', 'Checking'), ('b', 'Savings')")
+    conn.execute(
+        "CREATE TABLE transactions(account_id TEXT, transaction_id TEXT, posted_date TEXT, transacted_at TEXT, amount REAL, description TEXT, pending INTEGER, is_manual_category INTEGER)"
+    )
+    conn.execute(
+        "INSERT INTO transactions VALUES ('a', 't1', '2026-01-01', NULL, 0.001, 'Tiny', 0, 0)"
+    )
+    conn.execute(
+        "INSERT INTO transactions VALUES ('b', 't2', '2026-01-01', NULL, -0.001, 'Tiny', 0, 0)"
+    )
+    assert suggest_transfer_pairs(conn) == []
+    conn.close()

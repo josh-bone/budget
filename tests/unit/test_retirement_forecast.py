@@ -215,3 +215,61 @@ def test_summary_and_target_probability():
     assert probability_of_reaching_target(np.array([0, 10, 20]), 10) == pytest.approx(
         2 / 3
     )
+
+
+def test_zero_accumulation_months_returns_zero_contributions():
+    schedule = build_contribution_schedule("fixed", 500, 0, 4, np.zeros((2, 4)))
+    np.testing.assert_array_equal(schedule, np.zeros((2, 4)))
+
+
+def test_balance_and_contribution_helpers_edge_cases(tmp_path, monkeypatch):
+    from budget.retirement_forecast import (
+        DEFAULT_INITIAL_BALANCE,
+        DEFAULT_MONTHLY_CONTRIBUTION,
+        get_current_retirement_savings_contributions,
+        get_total_retirement_savings_balance,
+        run_retirement_forecast,
+    )
+
+    # Missing amount column -> default balance
+    df_no_amt = pd.DataFrame([{"Date": "2026-01-01", "Account": "401k"}])
+    assert get_total_retirement_savings_balance(balances_df=df_no_amt) == DEFAULT_INITIAL_BALANCE
+
+    # Unparseable amount coerced to 0.0, sqlite fallback when balances_df is None
+    monkeypatch.setenv("BUDGET_DB_PATH", str(tmp_path / "empty.sqlite3"))
+    assert get_total_retirement_savings_balance() == DEFAULT_INITIAL_BALANCE
+
+    df_bad_amt = pd.DataFrame([{"Date": "2026-01-01", "Account": "401k", "Amount": "bad"}])
+    assert get_total_retirement_savings_balance(balances_df=df_bad_amt) == 0.0
+
+    # Contribution resolution edge cases: non-mapping summary, non-list section, None value, no match
+    budget = {
+        "summary": "not-a-mapping",
+        "misc": "not-a-list",
+        "savings": [
+            {"label": "401k", "value": None},
+            {"label": "Groceries", "value": 400.0},
+        ],
+    }
+    assert get_current_retirement_savings_contributions(latest_budget=budget) == DEFAULT_MONTHLY_CONTRIBUTION
+
+    # run_retirement_forecast with csv_path override
+    csv_path = tmp_path / "hist.csv"
+    pd.DataFrame(
+        {
+            "date": ["2020-01-01", "2020-02-01", "2020-03-01"],
+            "nominal_return": [0.01, 0.02, -0.01],
+            "inflation": [0.002, 0.002, 0.002],
+        }
+    ).to_csv(csv_path, index=False)
+    from budget.retirement_forecast import RetirementForecastConfig
+
+    res = run_retirement_forecast(
+        config=RetirementForecastConfig(
+            years=1, block_length_months=2, n_simulations=10, random_seed=1
+        ),
+        csv_path=csv_path,
+        initial_balance=10000.0,
+        monthly_contribution=100.0,
+    )
+    assert res.config.csv_path == csv_path

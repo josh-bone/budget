@@ -178,3 +178,51 @@ def test_fetch_cells_empty_refs_returns_empty_dict():
     service = make_service(batch_values=[])
     result = fetch_cells(service, "sid", "Sheet1", [])
     assert result == {}
+
+
+def test_get_balances_df_empty_and_no_amount_and_invalid_amount():
+    service = MagicMock()
+    service.spreadsheets.return_value.values.return_value.get.return_value.execute.return_value = {
+        "values": []
+    }
+    assert get_balances_df(service, "sid").empty
+
+    service.spreadsheets.return_value.values.return_value.get.return_value.execute.return_value = {
+        "values": [["Date", "Account"], ["1/1/2026", "Checking"]]
+    }
+    df_no_amt = get_balances_df(service, "sid")
+    assert list(df_no_amt.columns) == ["Date", "Account"]
+
+    service.spreadsheets.return_value.values.return_value.get.return_value.execute.return_value = {
+        "values": [["Date", "Amount"], ["1/1/2026", "not-a-number"]]
+    }
+    df_bad_amt = get_balances_df(service, "sid")
+    assert pd.isna(df_bad_amt.loc[0, "Amount"])
+
+
+def test_build_service_constructs_authorized_sheets_client(monkeypatch):
+    from unittest.mock import patch
+    from budget import sheets
+
+    fake_creds = object()
+    fake_http = object()
+    fake_authed_http = object()
+    fake_resource = object()
+
+    with (
+        patch.object(
+            sheets.service_account.Credentials,
+            "from_service_account_file",
+            return_value=fake_creds,
+        ) as from_file,
+        patch.object(sheets.httplib2, "Http", return_value=fake_http) as http_cls,
+        patch.object(sheets, "AuthorizedHttp", return_value=fake_authed_http) as auth_http,
+        patch.object(sheets, "build", return_value=fake_resource) as build_fn,
+    ):
+        result = sheets.build_service("/path/key.json", timeout=30)
+
+    assert result is fake_resource
+    from_file.assert_called_once_with("/path/key.json", scopes=sheets.SCOPES)
+    http_cls.assert_called_once_with(timeout=30)
+    auth_http.assert_called_once_with(fake_creds, http=fake_http)
+    build_fn.assert_called_once_with("sheets", "v4", http=fake_authed_http)

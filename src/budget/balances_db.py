@@ -528,16 +528,32 @@ def insert_simplefin_transactions(
             "INSERT INTO account_owners (account_id, owner) VALUES (?, ?)",
             owner_rows,
         )
-        connection.executemany(
-            """INSERT INTO transactions
-               (account_id, transaction_id, posted_date, amount, description, pending, transacted_at)
-               VALUES (?, ?, ?, ?, ?, ?, ?)
-               ON CONFLICT(account_id, transaction_id) DO UPDATE SET
-                 posted_date=excluded.posted_date, amount=excluded.amount,
-                 description=excluded.description, pending=excluded.pending,
-                 transacted_at=excluded.transacted_at""",
-            transaction_rows,
-        )
+        # Upsert transactions while preserving manual overrides.
+        # Use ON CONFLICT with a WHERE clause so rows manually categorized
+        # (is_manual_category = 1) are not overwritten. If the table lacks the
+        # required UNIQUE constraint (legacy schema), fall back to INSERT OR REPLACE.
+        try:
+            connection.executemany(
+                """INSERT INTO transactions
+                   (account_id, transaction_id, posted_date, amount, description, pending, transacted_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?)
+                   ON CONFLICT(account_id, transaction_id) DO UPDATE SET
+                     posted_date=excluded.posted_date,
+                     amount=excluded.amount,
+                     description=excluded.description,
+                     pending=excluded.pending,
+                     transacted_at=excluded.transacted_at
+                   WHERE is_manual_category = 0""",
+                transaction_rows,
+            )
+        except sqlite3.OperationalError:
+            # Legacy schema fallback (no primary key/unique constraint).
+            connection.executemany(
+                """INSERT OR REPLACE INTO transactions
+                   (account_id, transaction_id, posted_date, amount, description, pending, transacted_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                transaction_rows,
+            )
         from budget.categorizer import categorize_unassigned
 
         categorize_unassigned(connection)

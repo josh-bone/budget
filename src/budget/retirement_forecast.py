@@ -43,6 +43,27 @@ DEFAULT_CONTRIBUTION_PATTERNS = ("hsa", "401k", "roth")
 
 @dataclass(frozen=True)
 class RetirementForecastConfig:
+    # Existing fields
+    csv_path: str = DEFAULT_CSV_PATH
+    current_age: int = DEFAULT_CURRENT_AGE
+    retirement_age: int = DEFAULT_RETIREMENT_AGE
+    life_expectancy: int = DEFAULT_LIFE_EXPECTANCY
+    block_length_months: int = DEFAULT_BLOCK_LENGTH_MONTHS
+    n_simulations: int = DEFAULT_N_SIMULATIONS
+    random_seed: int = DEFAULT_RANDOM_SEED
+    target_real_balance: float = DEFAULT_TARGET_REAL_BALANCE
+    contribution_mode: str = DEFAULT_CONTRIBUTION_MODE
+    # Compatibility field – the older tests sometimes passed `years=`.
+    years: int | None = None
+
+    def __post_init__(self):
+        # If ``years`` is provided, interpret it as the number of years
+        # from ``current_age`` to ``retirement_age``. This preserves backward
+        # compatibility with older callers that used a ``years`` argument.
+        if self.years is not None:
+            # ``object.__setattr__`` works despite the frozen dataclass.
+            object.__setattr__(self, "retirement_age", self.current_age + self.years)
+
     csv_path: str = DEFAULT_CSV_PATH
     current_age: int = DEFAULT_CURRENT_AGE
     retirement_age: int = DEFAULT_RETIREMENT_AGE

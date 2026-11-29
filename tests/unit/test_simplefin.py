@@ -304,3 +304,148 @@ def test_transactions_reports_daily_limit_and_malformed_payload(monkeypatch):
                 start_date="2024-01-01",
                 end_date="2024-01-02",
             )
+
+
+def test_daily_request_limit_validation_and_generic_request_error(monkeypatch):
+    import requests
+    from budget.simplefin import _daily_request_limit, _request_error
+
+    monkeypatch.setenv("SIMPLEFIN_DAILY_REQUEST_LIMIT", "not-an-int")
+    with pytest.raises(SimpleFINError, match="positive integer"):
+        _daily_request_limit()
+
+    monkeypatch.setenv("SIMPLEFIN_DAILY_REQUEST_LIMIT", "0")
+    with pytest.raises(SimpleFINError, match="positive integer"):
+        _daily_request_limit()
+
+    err = _request_error("accounts", requests.ConnectionError("boom"))
+    assert str(err) == "SimpleFIN accounts request failed"
+
+
+def test_claim_setup_token_rejects_invalid_returned_access_url():
+    token = base64.b64encode(b"https://bridge.example/claim/once").decode()
+    with patch(
+        "budget.simplefin.requests.post",
+        return_value=response(text="http://insecure.example/api"),
+    ):
+        with pytest.raises(SimpleFINError, match="invalid access URL"):
+            claim_setup_token(token)
+
+
+def test_get_accounts_malformed_list_and_balance_date_edge_cases(caplog):
+    from datetime import UTC, datetime
+
+    with patch(
+        "budget.simplefin.requests.get",
+        return_value=response(payload={"accounts": "not-a-list"}),
+    ):
+        with pytest.raises(SimpleFINError, match="malformed account data"):
+            get_accounts("https://bridge.example/api", {})
+
+    today_ts = datetime.now(UTC).timestamp()
+    payload = {
+        "accounts": [
+            {"id": "a1", "name": "BadDate", "balance": "10.00", "balance-date": "bad"},
+            {"id": "a2", "name": "Fresh", "balance": "20.00", "balance-date": today_ts},
+        ]
+    }
+    with patch(
+        "budget.simplefin.requests.get", return_value=response(payload=payload)
+    ):
+        result = get_accounts(
+            "https://bridge.example/api", {"a1": "BadDate", "a2": "Fresh"}
+        )
+
+    assert result[0]["date"] is None
+    assert "no valid balance date" in caplog.text
+    assert result[1]["date"] == date.today().isoformat()
+
+
+def test_get_transactions_env_and_error_paths(monkeypatch):
+    import requests
+
+    monkeypatch.setenv("SIMPLEFIN_ACCESS_URL", "https://secret@bridge.example/api")
+    with patch(
+        "budget.simplefin.load_toml",
+        return_value={
+            "simplefin": {
+                "accounts": {"a1": "Checking"},
+                "account_owners": {"a1": "Alice"},
+            }
+        },
+    ):
+        with patch(
+            "budget.simplefin.requests.get",
+            return_value=response(
+                payload={"accounts": [{"id": "a1", "transactions": []}]}
+            ),
+        ):
+            res = get_transactions(start_date="2024-01-01", end_date="2024-01-02")
+    assert res == [{"id": "a1", "name": "Checking", "owner": "Alice", "transactions": []}]
+
+    # Invalid access URL
+    with pytest.raises(SimpleFINError, match="malformed transaction data"):
+        get_transactions(
+            "http://insecure.example/api",
+            {},
+            start_date="2024-01-01",
+            end_date="2024-01-02",
+        )
+
+    # errlist redaction
+    with patch(
+        "budget.simplefin.requests.get",
+        return_value=response(
+            payload={
+                "accounts": [],
+                "errlist": ["failed at https://secret@bridge.example/api/accounts"],
+            }
+        ),
+    ):
+        with pytest.raises(SimpleFINError, match="redacted URL"):
+            get_transactions(
+                "https://secret@bridge.example/api",
+                {},
+                start_date="2024-01-01",
+                end_date="2024-01-02",
+            )
+
+    # transactions not a list
+    with patch(
+        "budget.simplefin.requests.get",
+        return_value=response(
+            payload={"accounts": [{"id": "a1", "transactions": "bad"}]}
+        ),
+    ):
+        with pytest.raises(SimpleFINError, match="malformed transaction"):
+            get_transactions(
+                "https://bridge.example/api",
+                {"a1": "Checking"},
+                start_date="2024-01-01",
+                end_date="2024-01-02",
+            )
+
+    # JSONDecodeError
+    bad_json = response()
+    bad_json.json.side_effect = requests.JSONDecodeError("bad", "{", 0)
+    with patch("budget.simplefin.requests.get", return_value=bad_json):
+        with pytest.raises(SimpleFINError, match="malformed transaction data"):
+            get_transactions(
+                "https://bridge.example/api",
+                {},
+                start_date="2024-01-01",
+                end_date="2024-01-02",
+            )
+
+    # RequestException
+    with patch(
+        "budget.simplefin.requests.get",
+        side_effect=requests.Timeout("timed out"),
+    ):
+        with pytest.raises(SimpleFINError, match="timed out"):
+            get_transactions(
+                "https://bridge.example/api",
+                {},
+                start_date="2024-01-01",
+                end_date="2024-01-02",
+            )

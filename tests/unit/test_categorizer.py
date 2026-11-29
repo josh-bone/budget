@@ -124,3 +124,91 @@ def test_simplefin_reimport_replaces_and_clears_account_owner(tmp_path):
         is None
     )
     connection.close()
+
+
+def test_matches_amount_between_any_and_invalid_conditions():
+    from budget.categorizer import _matches
+
+    assert _matches(
+        {
+            "match_type": "ANY",
+            "rules": [
+                {"field": "description", "operator": "contains", "value": "coffee"},
+                {"field": "amount", "operator": "between", "minimum": -10, "maximum": -1},
+            ],
+        },
+        {"description": "Tea", "amount": -5.0},
+    )
+    assert not _matches(
+        {
+            "match_type": "ANY",
+            "rules": [
+                {"field": "description", "operator": "contains", "value": "coffee"},
+                {"field": "amount", "operator": "between", "minimum": -10, "maximum": -1},
+            ],
+        },
+        {"description": "Tea", "amount": -50.0},
+    )
+    assert not _matches({"rules": []}, {"description": "Tea"})
+    assert not _matches({"rules": ["not-a-dict"]}, {"description": "Tea"})
+    assert not _matches(
+        {"rules": [{"field": "description", "operator": "contains", "value": ""}]},
+        {"description": "Tea"},
+    )
+    assert not _matches(
+        {"rules": [{"field": "amount", "operator": "between", "minimum": 10, "maximum": 5}]},
+        {"amount": 7},
+    )
+    assert not _matches(
+        {"rules": [{"field": "amount", "operator": "between", "minimum": "bad", "maximum": 5}]},
+        {"amount": 3},
+    )
+    assert not _matches(
+        {"rules": [{"field": "amount", "operator": "between", "minimum": 1, "maximum": 5}]},
+        {"description": "no amount"},
+    )
+    assert not _matches(
+        {"rules": [{"field": "unknown", "operator": "eq", "value": "x"}]},
+        {"description": "Tea"},
+    )
+    assert not _matches(
+        {
+            "match_type": "XOR",
+            "rules": [{"field": "description", "operator": "contains", "value": "tea"}],
+        },
+        {"description": "Tea"},
+    )
+
+
+def test_categorize_transaction_manual_override_and_malformed_json(tmp_path):
+    import sqlite3
+
+    connection = _connect(tmp_path / "db.sqlite")
+    category = connection.execute(
+        "INSERT INTO categories(name) VALUES ('Coffee')"
+    ).lastrowid
+    connection.execute(
+        "INSERT INTO categorization_rules(category_id, priority, conditions) VALUES (?, 1, ?)",
+        (category, "[]"),
+    )
+
+    assert categorize_transaction(
+        connection,
+        {"is_manual_category": 1, "category_id": 99, "rule_id": 7, "description": "x"},
+    ) == (99, 7)
+    assert categorize_transaction(connection, {"description": "coffee"}) == (None, None)
+    connection.close()
+
+    # Schema without json_valid CHECK constraint exercises JSONDecodeError / TypeError guard
+    raw_conn = sqlite3.connect(":memory:")
+    raw_conn.execute(
+        "CREATE TABLE categorization_rules(id INTEGER PRIMARY KEY, category_id INTEGER, priority INTEGER, is_active INTEGER DEFAULT 1, conditions TEXT)"
+    )
+    raw_conn.execute(
+        "INSERT INTO categorization_rules(category_id, priority, conditions) VALUES (1, 0, '{not valid json')"
+    )
+    raw_conn.execute(
+        "INSERT INTO categorization_rules(category_id, priority, conditions) VALUES (1, 1, NULL)"
+    )
+    assert categorize_transaction(raw_conn, {"description": "coffee"}) == (None, None)
+    raw_conn.close()
