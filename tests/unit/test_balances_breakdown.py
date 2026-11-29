@@ -1,9 +1,11 @@
 import pytest
 from budget.balances_db import _connect, insert_balance_snapshots, get_balance_history
 
+
 @pytest.fixture
 def db_path(tmp_path):
     return tmp_path / "balances.sqlite"
+
 
 def setup_accounts(db_path):
     conn = _connect(db_path)
@@ -21,6 +23,7 @@ def setup_accounts(db_path):
         conn.commit()
     finally:
         conn.close()
+
 
 def test_classification_and_totals(db_path):
     # Prepare accounts with types
@@ -46,12 +49,19 @@ def test_classification_and_totals(db_path):
     assert grp["Credit Card"] == "Liability"
     assert grp["Untyped"] == "Unclassified"
     # Compute totals based on classification
-    assets = sum(row["Amount"] for _, row in history.iterrows() if row["Group"] == "Asset")
-    liabilities = sum(-row["Amount"] if row["Amount"] < 0 else row["Amount"] for _, row in history.iterrows() if row["Group"] == "Liability")
+    assets = sum(
+        row["Amount"] for _, row in history.iterrows() if row["Group"] == "Asset"
+    )
+    liabilities = sum(
+        -row["Amount"] if row["Amount"] < 0 else row["Amount"]
+        for _, row in history.iterrows()
+        if row["Group"] == "Liability"
+    )
     net_worth = assets - liabilities
     assert assets == 1500  # 1000 + 500
     assert liabilities == 250
     assert net_worth == 1250
+
 
 def test_trend_endpoint_returns_three_series(flask_client, db_path):
     # Set up accounts and snapshots on two dates

@@ -404,7 +404,8 @@ def import_balance_history(
 
 
 def get_balance_history(
-    *, db_path: str | os.PathLike[str] | None = None,
+    *,
+    db_path: str | os.PathLike[str] | None = None,
     include_group: bool = False,
 ) -> pd.DataFrame:
     """Return balance history under canonical account names.
@@ -451,13 +452,29 @@ def get_balance_history(
     # Classification of accounts by `account_type` – performed only when requested.
     _class_conn = _connect(db_path)
     try:
-        asset_types = {"checking", "savings", "brokerage", "retirement", "real_estate", "real estate", "investment"}
-        liability_types = {"credit", "credit_card", "credit card", "loan", "liability", "debt"}
+        asset_types = {
+            "checking",
+            "savings",
+            "brokerage",
+            "retirement",
+            "real_estate",
+            "real estate",
+            "investment",
+        }
+        liability_types = {
+            "credit",
+            "credit_card",
+            "credit card",
+            "loan",
+            "liability",
+            "debt",
+        }
         account_type_map: dict[str, str | None] = {}
-        for acct_id, acct_name in _class_conn.execute("SELECT id, name FROM accounts").fetchall():
+        for acct_id, acct_name in _class_conn.execute(
+            "SELECT id, name FROM accounts"
+        ).fetchall():
             acct_type_row = _class_conn.execute(
-                "SELECT account_type FROM accounts WHERE id = ?",
-                (acct_id,)
+                "SELECT account_type FROM accounts WHERE id = ?", (acct_id,)
             ).fetchone()
             account_type_map[acct_name] = acct_type_row[0] if acct_type_row else None
 

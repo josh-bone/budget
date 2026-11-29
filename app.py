@@ -1001,12 +1001,14 @@ def balances_trend():
                     # Unclassified balances affect net worth but not assets/liabilities
                     pass
             net_worth = asset_total - liability_total
-            points.append({
-                "date": day,
-                "assets": asset_total,
-                "liabilities": liability_total,
-                "net_worth": net_worth,
-            })
+            points.append(
+                {
+                    "date": day,
+                    "assets": asset_total,
+                    "liabilities": liability_total,
+                    "net_worth": net_worth,
+                }
+            )
     return jsonify(points)
 
 
