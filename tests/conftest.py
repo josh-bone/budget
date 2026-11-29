@@ -2,6 +2,7 @@ import pytest
 import os
 from budget.app import app
 
+
 @pytest.fixture
 def flask_client(db_path):
     """Provide a Flask test client for the app.

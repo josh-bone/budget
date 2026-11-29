@@ -35,4 +35,3 @@ _spec.loader.exec_module(_root_module)
 
 # Re‑export the Flask app instance expected by the tests.
 app = _root_module.app  # noqa: F401
-
