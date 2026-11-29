@@ -4,7 +4,14 @@
 
 ### Added
 
-- Transaction splitting into multiple categories
+- Net‑worth breakdown UI:
+  * Total assets, total liabilities, and net‑worth stats displayed on the Balances page.
+  * Accounts table grouped into **Assets**, **Liabilities**, and **Unclassified** sections with subtotals.
+  * Trend chart now renders three lines (assets, liabilities, net‑worth) with a legend.
+- API enhancement `/api/balances/trend`:
+  * Returns `assets`, `liabilities`, and `net_worth` series per date.
+  * Optional `source` filter (`all|manual|simplefin`) applies to all series.
+- Backend `get_balance_history` now supports an `include_group` flag to optionally add a `Group` column for classification without breaking existing callers.
 
 ## 0.3.0
 

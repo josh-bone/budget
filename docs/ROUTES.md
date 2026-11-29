@@ -14,7 +14,7 @@
 | `GET /admin/reports`, `/admin/reports/<id>` | Page | List and inspect locally stored reports, including associated server stack traces. |
 | `GET /month/<sheet_name>` | Legacy page | Google Sheets month detail. Requires Sheets credentials and configuration. |
 | `POST /refresh` | Legacy action | Redirects to `/balances`; no longer refreshes the overview. |
-| `GET /api/balances/trend` | JSON | Balance history points, optionally filtered by `source`. |
+| `GET /api/balances/trend` | JSON | Balance history points, optionally filtered by `source`. Returns `date`, `assets`, `liabilities`, `net_worth` per point. |
 | `GET /api/transactions/spend` | JSON | Spend total and category breakdown. Accepts shared transaction filters plus `month`, date bounds, and `leaf`. |
 | `POST /transactions/<account_id>/<transaction_id>/category` | Form action or JSON response | Submit form-encoded `category_id`; an empty value clears the override and reapplies rules. Requests marked as JSON or fetch receive a JSON response. |
 | `POST /transfers/approve`, `/transfers/reject`, `/transfers/unmark` | Form action | Approve a suggested pair with a selected transfer category, persist a rejected pair, or return one approved transaction to automatic categorization. |

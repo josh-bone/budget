@@ -404,7 +404,8 @@ def import_balance_history(
 
 
 def get_balance_history(
-    *, db_path: str | os.PathLike[str] | None = None
+    *, db_path: str | os.PathLike[str] | None = None,
+    include_group: bool = False,
 ) -> pd.DataFrame:
     """Return balance history under canonical account names.
 
@@ -435,11 +436,19 @@ def get_balance_history(
                 name_map[alias.casefold()] = canonical_names[account_id]
     finally:
         connection.close()
-    rows = [
-        (date_value, name_map.get(account.casefold(), account), amount, source)
-        for date_value, account, amount, source in rows
-    ]
-        # Classification of accounts by `account_type` now uses a fresh DB connection.
+    # Build base DataFrame with the original four columns.
+    df = pd.DataFrame(
+        [
+            (date_value, name_map.get(account.casefold(), account), amount, source)
+            for date_value, account, amount, source in rows
+        ],
+        columns=["Date", "Account", "Amount", "Source"],
+    )
+    # If the caller does not need the classification, return early.
+    if not include_group:
+        return df
+
+    # Classification of accounts by `account_type` – performed only when requested.
     _class_conn = _connect(db_path)
     try:
         asset_types = {"checking", "savings", "brokerage", "retirement", "real_estate", "real estate", "investment"}
@@ -463,18 +472,12 @@ def get_balance_history(
                 return "Liability"
             return "Unclassified"
 
-        classified_rows = [
-            (date_value, account, amount, source, classify(account))
-            for date_value, account, amount, source in rows
-        ]
-        result_df = pd.DataFrame(
-            classified_rows,
-            columns=["Date", "Account", "Amount", "Source", "Group"]
-        )
+        # Append the Group column to the DataFrame.
+        df["Group"] = df["Account"].apply(classify)
     finally:
         _class_conn.close()
 
-    return result_df
+    return df
 
 
 def insert_simplefin_transactions(

@@ -527,7 +527,7 @@ def balances():
     net_worth = None
     latest_date = None
     try:
-        history = get_balance_history()
+        history = get_balance_history(include_group=True)
         connection = _connect()
         try:
             closed_accounts = {
@@ -968,23 +968,45 @@ def balances_trend():
     source_filter = request.args.get("source", "all").lower()
     if source_filter not in {"all", "manual", "simplefin"}:
         source_filter = "all"
-    history = get_balance_history()
+    history = get_balance_history(include_group=True)
+    # Apply source filter if the column exists
     if "Source" in history.columns and source_filter != "all":
         history = history[history["Source"] == source_filter]
     points = []
     if not history.empty:
+        # Ensure Date column is string for sorting
         history["Date"] = history["Date"].astype(str)
+        # Group rows per account and keep Group column
         account_histories = {
             account: rows.sort_values("Date")
             for account, rows in history.groupby("Account", sort=True)
         }
         for day in sorted(history["Date"].unique()):
-            amount = sum(
-                float(available.iloc[-1]["Amount"])
-                for rows in account_histories.values()
-                if not (available := rows[rows["Date"] <= day]).empty
-            )
-            points.append({"date": day, "amount": amount})
+            asset_total = 0.0
+            liability_total = 0.0
+            # Determine latest snapshot up to the day for each account
+            for rows in account_histories.values():
+                latest = rows[rows["Date"] <= day]
+                if latest.empty:
+                    continue
+                latest_row = latest.iloc[-1]
+                amt = float(latest_row["Amount"])
+                grp = latest_row.get("Group", "Unclassified")
+                if grp == "Asset":
+                    asset_total += amt
+                elif grp == "Liability":
+                    # Liabilities may be stored negative; treat as positive amount
+                    liability_total += -amt if amt < 0 else amt
+                else:
+                    # Unclassified balances affect net worth but not assets/liabilities
+                    pass
+            net_worth = asset_total - liability_total
+            points.append({
+                "date": day,
+                "assets": asset_total,
+                "liabilities": liability_total,
+                "net_worth": net_worth,
+            })
     return jsonify(points)
 
 
