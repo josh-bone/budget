@@ -64,8 +64,8 @@ def suggest_transfer_pairs(
         )
         if amount_cents == 0:
             continue
-        sign = 1 if row[4] > 0 else -1
-        record_index = len(records)
+        sign: int = 1 if row[4] > 0 else -1
+        record_index: int = len(records)
         records.append(
             {
                 "account_id": row[0],
@@ -83,7 +83,7 @@ def suggest_transfer_pairs(
             (transaction_date.toordinal(), record_index)
         )
 
-    pair_buckets = {
+    pair_buckets: dict = {
         key: [day for day, _ in bucket] for key, bucket in by_amount_and_sign.items()
     }
     pairs = []
