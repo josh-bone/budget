@@ -40,6 +40,7 @@ from werkzeug.exceptions import HTTPException
 
 from budget.analyze import build_budget
 from budget.balances_db import _connect, get_balance_history
+from budget.cache import BudgetCache
 from budget.categorizer import categorize_transaction, recategorize_all
 from budget.config import ConfigError, get_env, load_toml
 from budget.refunds import REFUND_MATCH_WINDOW_DAYS, suggest_refund_pairs
@@ -166,7 +167,7 @@ def load_all_months() -> MonthLoadResult:
     """Legacy Sheets loader retained for month detail and other callers."""
     from budget.cache import budget_cache
 
-    cached = budget_cache.get()
+    cached: dict | None = budget_cache.get()
     if cached is not None:
         return MonthLoadResult(months=cached, failures={})
 
@@ -179,7 +180,7 @@ def load_all_months() -> MonthLoadResult:
         return _load_all_months_uncached(budget_cache)
 
 
-def _load_all_months_uncached(budget_cache) -> MonthLoadResult:
+def _load_all_months_uncached(budget_cache: BudgetCache) -> MonthLoadResult:
 
     key_file: str = get_env("GOOGLE_SERVICE_ACCOUNT_KEY")
     spreadsheet_id: str = get_env("SPREADSHEET_ID")
