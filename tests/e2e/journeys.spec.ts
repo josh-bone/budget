@@ -119,3 +119,55 @@ test('a newly created account can be assigned an owner', async ({ page }) => {
   await row.getByRole('button', { name: 'Save' }).first().click();
   await expect(row.getByLabel(`Owner for ${account.name}`)).toHaveValue(owner);
 });
+
+test('a transaction can be split across categories with notes and unsplit', async ({ page }) => {
+  const account = accountData('Split account');
+  const groceries = `Groceries ${randomUUID().slice(0, 8)}`;
+  const clothes = `Clothes ${randomUUID().slice(0, 8)}`;
+  const description = `Target ${randomUUID()}`;
+  const [groceriesId, clothesId] = seed({
+    accountId: account.id,
+    accountName: account.name,
+    categories: [groceries, clothes],
+    transactions: [{ id: randomUUID(), date: '2026-05-15', amount: -100, description }],
+  });
+
+  await page.goto(`/transactions?account_id=${account.id}`);
+  const row = page.getByRole('row').filter({ hasText: description });
+  await row.getByRole('button', { name: 'Split' }).click();
+
+  const modal = page.locator('#splitModal');
+  await expect(modal).toBeVisible();
+  const splitRows = modal.locator('.split-row');
+  await expect(splitRows).toHaveCount(2);
+
+  // Fill first split and verify second split auto-calculates remaining balance ($35.00)
+  await splitRows.nth(0).getByLabel('Split category').selectOption(String(groceriesId));
+  await splitRows.nth(0).getByLabel('Split amount').fill('65');
+  await splitRows.nth(0).getByLabel('Split note').fill('Weekly food');
+
+  await expect(splitRows.nth(1).getByLabel('Split amount')).toHaveValue('35.00');
+  await splitRows.nth(1).getByLabel('Split category').selectOption(String(clothesId));
+  await splitRows.nth(1).getByLabel('Split note').fill('Kids shirt');
+
+  await expect(modal.locator('#splitRemaining')).toHaveText('$0.00');
+  await modal.getByRole('button', { name: 'Save splits' }).click();
+
+  const updatedRow = page.getByRole('row').filter({ hasText: description });
+  await expect(updatedRow.getByText('Split', { exact: true })).toBeVisible();
+  await expect(updatedRow.getByText(`${groceries}: -$65.00`)).toBeVisible();
+  await expect(updatedRow.getByText('Weekly food')).toBeVisible();
+  await expect(updatedRow.getByText(`${clothes}: -$35.00`)).toBeVisible();
+  await expect(updatedRow.getByText('Kids shirt')).toBeVisible();
+  await expect(page.locator('.legend')).toContainText(`${groceries}: $65.00`);
+  await expect(page.locator('.legend')).toContainText(`${clothes}: $35.00`);
+
+  // Unsplit via Edit Split modal
+  await updatedRow.getByRole('button', { name: 'Edit Split' }).click();
+  await expect(modal).toBeVisible();
+  await modal.getByRole('button', { name: 'Unsplit' }).click();
+
+  const unsplitRow = page.getByRole('row').filter({ hasText: description });
+  await expect(unsplitRow.getByRole('button', { name: 'Split' })).toBeVisible();
+  await expect(unsplitRow.getByLabel(`Category for ${description}`)).toBeVisible();
+});

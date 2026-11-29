@@ -97,7 +97,12 @@ def categorize_unassigned(connection: sqlite3.Connection) -> int:
     """
     rows = connection.execute(
         "SELECT account_id, transaction_id, description, amount, category_id, rule_id, "
-        "is_manual_category FROM transactions WHERE is_manual_category = 0"
+        "is_manual_category FROM transactions "
+        "WHERE is_manual_category = 0 "
+        "AND NOT EXISTS ("
+        "SELECT 1 FROM transaction_splits s "
+        "WHERE s.account_id = transactions.account_id "
+        "AND s.transaction_id = transactions.transaction_id)"
     ).fetchall()
     changed: int = 0
     for (

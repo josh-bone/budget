@@ -315,14 +315,16 @@ def load_sqlite_monthly_trends() -> dict:
     try:
         rows = connection.execute(
             """SELECT substr(COALESCE(t.posted_date, t.transacted_at), 1, 7) AS month,
-                      SUM(CASE WHEN t.amount > 0 AND r.refund_transaction_id IS NULL THEN t.amount ELSE 0 END) AS income,
-                      SUM(CASE WHEN t.amount < 0 THEN -t.amount ELSE 0 END)-SUM(CASE WHEN r.refund_transaction_id IS NOT NULL THEN t.amount ELSE 0 END) AS expenses
-               FROM transactions t LEFT JOIN categories c ON c.id=t.category_id
+                      SUM(CASE WHEN COALESCE(s.amount, t.amount) > 0 AND r.refund_transaction_id IS NULL THEN COALESCE(s.amount, t.amount) ELSE 0 END) AS income,
+                      SUM(CASE WHEN COALESCE(s.amount, t.amount) < 0 THEN -COALESCE(s.amount, t.amount) ELSE 0 END)-SUM(CASE WHEN r.refund_transaction_id IS NOT NULL THEN COALESCE(s.amount, t.amount) ELSE 0 END) AS expenses
+               FROM transactions t
+               LEFT JOIN transaction_splits s ON s.account_id=t.account_id AND s.transaction_id=t.transaction_id
+               LEFT JOIN categories c ON c.id=COALESCE(s.category_id, t.category_id)
+               LEFT JOIN categories parent ON parent.id=c.parent_id
                LEFT JOIN refunds r ON r.refund_account_id=t.account_id AND r.refund_transaction_id=t.transaction_id
                WHERE COALESCE(t.posted_date, t.transacted_at) IS NOT NULL
-                 AND t.pending = 0 AND """
-            + _non_transfer_clause("t")
-            + """
+                 AND t.pending = 0
+                 AND (COALESCE(s.category_id, t.category_id) IS NULL OR (c.is_transfer=0 AND COALESCE(parent.is_transfer, 0)=0))
                GROUP BY month ORDER BY month"""
         ).fetchall()
     finally:
@@ -987,14 +989,208 @@ def balances_trend():
 
 
 def _non_transfer_clause(transaction_alias="t"):
-    """Exclude transactions in transfer categories or their subcategories."""
+    """Exclude transactions whose effective categories are all transfer categories."""
     return (
-        f"({transaction_alias}.category_id IS NULL OR NOT EXISTS ("
+        f"((NOT EXISTS (SELECT 1 FROM transaction_splits s WHERE s.account_id={transaction_alias}.account_id AND s.transaction_id={transaction_alias}.transaction_id) "
+        f"AND ({transaction_alias}.category_id IS NULL OR NOT EXISTS ("
         "SELECT 1 FROM categories assigned_category "
         "LEFT JOIN categories assigned_parent ON assigned_parent.id=assigned_category.parent_id "
         f"WHERE assigned_category.id={transaction_alias}.category_id "
-        "AND (assigned_category.is_transfer=1 OR assigned_parent.is_transfer=1)))"
+        "AND (assigned_category.is_transfer=1 OR assigned_parent.is_transfer=1)))) "
+        "OR EXISTS ("
+        "SELECT 1 FROM transaction_splits s "
+        "LEFT JOIN categories assigned_category ON assigned_category.id=s.category_id "
+        "LEFT JOIN categories assigned_parent ON assigned_parent.id=assigned_category.parent_id "
+        f"WHERE s.account_id={transaction_alias}.account_id AND s.transaction_id={transaction_alias}.transaction_id "
+        "AND (s.category_id IS NULL OR (assigned_category.is_transfer=0 AND COALESCE(assigned_parent.is_transfer, 0)=0))))"
     )
+
+
+def _fetch_splits_for_transactions(connection, keys):
+    """Return a dict mapping (account_id, transaction_id) to its ordered split dicts."""
+    if not keys:
+        return {}
+    unique_keys = list(dict.fromkeys(keys))
+    placeholders = ",".join("(?, ?)" for _ in unique_keys)
+    params = [item for pair in unique_keys for item in pair]
+    rows = connection.execute(
+        f"""SELECT s.id, s.account_id, s.transaction_id, s.category_id,
+                   CASE WHEN parent.id IS NULL THEN c.name ELSE parent.name || ' › ' || c.name END,
+                   s.amount, s.note
+            FROM transaction_splits s
+            LEFT JOIN categories c ON c.id=s.category_id
+            LEFT JOIN categories parent ON parent.id=c.parent_id
+            WHERE (s.account_id, s.transaction_id) IN ({placeholders})
+            ORDER BY s.sort_order ASC, s.id ASC""",
+        params,
+    ).fetchall()
+    splits_by_tx = {}
+    for split_id, account_id, transaction_id, category_id, category_name, amount, note in rows:
+        splits_by_tx.setdefault((account_id, transaction_id), []).append(
+            {
+                "id": split_id,
+                "category_id": category_id,
+                "category": category_name or "Uncategorized",
+                "amount": float(amount),
+                "note": note or "",
+            }
+        )
+    return splits_by_tx
+
+
+def _query_spend_rows(connection, base_clauses, base_values, category_ids, rollup):
+    """Aggregate spending by category, accounting for transaction splits and refunds."""
+    chart_clauses = list(base_clauses)
+    chart_values = list(base_values)
+    cat_clause, cat_values = _split_aware_category_filter(
+        category_ids, transaction_alias="t", split_alias="s"
+    )
+    if cat_clause:
+        chart_clauses.append(cat_clause)
+        chart_values.extend(cat_values)
+    transfer_clause = (
+        "(COALESCE(s.category_id, t.category_id) IS NULL "
+        "OR (c.is_transfer=0 AND COALESCE(parent.is_transfer, 0)=0))"
+    )
+    category_expr = "COALESCE(parent.name, c.name)" if rollup else "c.name"
+    group_by = (
+        " GROUP BY COALESCE(parent.id, c.id), COALESCE(parent.name, c.name)"
+        if rollup
+        else " GROUP BY COALESCE(s.category_id, t.category_id), c.name"
+    )
+    where_extra = (" AND " + " AND ".join(chart_clauses)) if chart_clauses else ""
+    spend_rows = connection.execute(
+        "SELECT COALESCE("
+        + category_expr
+        + ", 'Uncategorized'), SUM(-COALESCE(s.amount, t.amount)) "
+        "FROM transactions t "
+        "JOIN accounts a ON a.id=t.account_id "
+        "LEFT JOIN account_owners ao ON ao.account_id=a.id "
+        "LEFT JOIN transaction_splits s ON s.account_id=t.account_id AND s.transaction_id=t.transaction_id "
+        "LEFT JOIN categories c ON c.id=COALESCE(s.category_id, t.category_id) "
+        "LEFT JOIN categories parent ON parent.id=c.parent_id "
+        "WHERE COALESCE(s.amount, t.amount) < 0 AND "
+        + transfer_clause
+        + where_extra
+        + group_by
+        + " ORDER BY 2 DESC",
+        chart_values,
+    ).fetchall()
+    refund_where = (
+        " AND "
+        + " AND ".join(
+            clause.replace(
+                "COALESCE(t.posted_date, t.transacted_at)",
+                "COALESCE(rt.posted_date, rt.transacted_at)",
+            )
+            for clause in chart_clauses
+        )
+        if chart_clauses
+        else ""
+    )
+    refund_spend = connection.execute(
+        "SELECT COALESCE("
+        + category_expr
+        + ", 'Uncategorized'), "
+        "SUM(-rt.amount * CASE WHEN s.id IS NOT NULL AND t.amount != 0 THEN s.amount / t.amount ELSE 1.0 END) "
+        "FROM refunds r "
+        "JOIN transactions rt ON rt.account_id=r.refund_account_id AND rt.transaction_id=r.refund_transaction_id "
+        "JOIN transactions t ON t.account_id=r.purchase_account_id AND t.transaction_id=r.purchase_transaction_id "
+        "JOIN accounts a ON a.id=rt.account_id "
+        "LEFT JOIN account_owners ao ON ao.account_id=a.id "
+        "LEFT JOIN transaction_splits s ON s.account_id=t.account_id AND s.transaction_id=t.transaction_id "
+        "LEFT JOIN categories c ON c.id=COALESCE(s.category_id, t.category_id) "
+        "LEFT JOIN categories parent ON parent.id=c.parent_id "
+        "WHERE "
+        + transfer_clause
+        + refund_where
+        + group_by,
+        chart_values,
+    ).fetchall()
+    spend_totals = {name: float(amount or 0) for name, amount in spend_rows}
+    for name, amount in refund_spend:
+        spend_totals[name] = spend_totals.get(name, 0) - float(amount or 0)
+    return [(name, max(amount, 0)) for name, amount in spend_totals.items()]
+
+
+_SPEND_PALETTE = [
+    "#4778a8",
+    "#e08b45",
+    "#65a36e",
+    "#b65d5d",
+    "#8a70ad",
+    "#c5a537",
+    "#4b9b9a",
+    "#ce719b",
+    "#7d8791",
+    "#9b704d",
+]
+
+
+def _format_spend_breakdown(spend_rows):
+    spend_total = sum(float(amount) for _, amount in spend_rows)
+    breakdown = []
+    for index, (name, amount) in enumerate(
+        sorted(spend_rows, key=lambda row: row[1], reverse=True)
+    ):
+        amount_val = float(amount)
+        percent = amount_val / spend_total * 100 if spend_total else 0
+        breakdown.append(
+            {
+                "name": name,
+                "amount": amount_val,
+                "percent": percent,
+                "color": _SPEND_PALETTE[index % len(_SPEND_PALETTE)],
+            }
+        )
+    return spend_total, breakdown
+
+
+def _split_aware_category_filter(
+    selected_values,
+    *,
+    transaction_alias="t",
+    split_alias=None,
+):
+    """Build SQL clause and params for category_id filters, supporting splits."""
+    selected_category_ids = []
+    include_uncategorized = False
+    for raw_value in selected_values:
+        value = str(raw_value).strip()
+        if not value:
+            continue
+        if value == "uncategorized":
+            include_uncategorized = True
+        else:
+            try:
+                selected_category_ids.append(int(value))
+            except ValueError:
+                continue
+    if not include_uncategorized and not selected_category_ids:
+        return None, []
+
+    def _expr_clauses(col_expr):
+        parts, params = [], []
+        if include_uncategorized:
+            parts.append(f"{col_expr} IS NULL")
+        if selected_category_ids:
+            placeholders = ",".join("?" for _ in selected_category_ids)
+            parts.append(
+                f"{col_expr} IN (SELECT id FROM categories WHERE id IN ({placeholders}) OR parent_id IN ({placeholders}))"
+            )
+            params.extend(selected_category_ids * 2)
+        return "(" + " OR ".join(parts) + ")", params
+
+    if split_alias is not None:
+        return _expr_clauses(f"COALESCE({split_alias}.category_id, {transaction_alias}.category_id)")
+
+    unsplit_sql, unsplit_params = _expr_clauses(f"{transaction_alias}.category_id")
+    split_sql, split_params = _expr_clauses("fs.category_id")
+    clause = (
+        f"((NOT EXISTS (SELECT 1 FROM transaction_splits fs WHERE fs.account_id={transaction_alias}.account_id AND fs.transaction_id={transaction_alias}.transaction_id) AND {unsplit_sql}) "
+        f"OR EXISTS (SELECT 1 FROM transaction_splits fs WHERE fs.account_id={transaction_alias}.account_id AND fs.transaction_id={transaction_alias}.transaction_id AND {split_sql}))"
+    )
+    return clause, [*unsplit_params, *split_params]
 
 
 def _category_options(connection, *, exclude_transfers=False):
@@ -1328,52 +1524,31 @@ def transactions():
     if order not in {"asc", "desc"}:
         order = "desc"
     show_transfers = request.args.get("show_transfers") == "1"
-    clauses, values = [], []
+    base_clauses, base_values = [], []
     if account_id:
-        clauses.append("t.account_id = ?")
-        values.append(account_id)
-    selected_category_ids = []
-    category_filter_clauses = []
-    if "uncategorized" in category_ids:
-        category_filter_clauses.append("t.category_id IS NULL")
-    for category_value in category_ids:
-        try:
-            selected_category_ids.append(int(category_value))
-        except ValueError:
-            continue
-    if selected_category_ids:
-        placeholders = ",".join("?" for _ in selected_category_ids)
-        category_filter_clauses.append(
-            "t.category_id IN (SELECT id FROM categories WHERE id IN ("
-            + placeholders
-            + ") OR parent_id IN ("
-            + placeholders
-            + "))"
-        )
-        values.extend(selected_category_ids * 2)
-    if category_filter_clauses:
-        clauses.append("(" + " OR ".join(category_filter_clauses) + ")")
+        base_clauses.append("t.account_id = ?")
+        base_values.append(account_id)
     if owner:
-        clauses.append("ao.owner = ?")
-        values.append(owner)
+        base_clauses.append("ao.owner = ?")
+        base_values.append(owner)
     if pending in ("0", "1"):
-        clauses.append("t.pending = ?")
-        values.append(int(pending))
+        base_clauses.append("t.pending = ?")
+        base_values.append(int(pending))
     else:
         pending = ""
     if query:
-        clauses.append("INSTR(LOWER(t.description), LOWER(?)) > 0")
-        values.append(query)
+        base_clauses.append("INSTR(LOWER(t.description), LOWER(?)) > 0")
+        base_values.append(query)
     try:
         if min_amount:
-            clauses.append("t.amount >= ?")
-            values.append(float(min_amount))
+            base_clauses.append("t.amount >= ?")
+            base_values.append(float(min_amount))
     except ValueError:
         min_amount = ""
     try:
         if max_amount:
-            clauses.append("t.amount <= ?")
-            values.append(float(max_amount))
+            base_clauses.append("t.amount <= ?")
+            base_values.append(float(max_amount))
     except ValueError:
         max_amount = ""
     # A date range takes precedence when either bound is supplied.
@@ -1381,19 +1556,26 @@ def transactions():
     has_date_range = bool(start_date or end_date)
     if start_date:
         date_clauses.append("COALESCE(t.posted_date, t.transacted_at) >= ?")
-        values.append(start_date)
+        base_values.append(start_date)
     if end_date:
         date_clauses.append("COALESCE(t.posted_date, t.transacted_at) <= ?")
-        values.append(end_date)
+        base_values.append(end_date)
     elif selected_month and not has_date_range:
         date_clauses.append(
             "substr(COALESCE(t.posted_date, t.transacted_at), 1, 7) = ?"
         )
-        values.append(selected_month)
-    clauses.extend(date_clauses)
+        base_values.append(selected_month)
+    base_clauses.extend(date_clauses)
     if has_date_range:
         selected_month = ""
-    list_clauses = list(clauses)
+    list_cat_clause, list_cat_values = _split_aware_category_filter(
+        category_ids, transaction_alias="t", split_alias=None
+    )
+    list_clauses = list(base_clauses)
+    list_values = list(base_values)
+    if list_cat_clause:
+        list_clauses.append(list_cat_clause)
+        list_values.extend(list_cat_values)
     if not show_transfers:
         list_clauses.append(_non_transfer_clause("t"))
     where = (" WHERE " + " AND ".join(list_clauses)) if list_clauses else ""
@@ -1402,7 +1584,7 @@ def transactions():
         total = connection.execute(
             "SELECT COUNT(*) FROM transactions t JOIN accounts a ON a.id=t.account_id LEFT JOIN account_owners ao ON ao.account_id=a.id"
             + where,
-            values,
+            list_values,
         ).fetchone()[0]
         rows = connection.execute(
             """SELECT t.account_id, t.transaction_id, COALESCE(t.posted_date, t.transacted_at),
@@ -1424,8 +1606,11 @@ def transactions():
                 + ", t.rowid DESC"
             )
             + " LIMIT ? OFFSET ?",
-            [*values, per_page, (page - 1) * per_page],
+            [*list_values, per_page, (page - 1) * per_page],
         ).fetchall()
+        splits_by_tx = _fetch_splits_for_transactions(
+            connection, [(row[0], row[1]) for row in rows]
+        )
         refund_links = {}
         for link in connection.execute(
             """SELECT r.refund_account_id,r.refund_transaction_id,rt.description,
@@ -1462,54 +1647,10 @@ def transactions():
                 "ORDER BY 1 DESC"
             ).fetchall()
         ]
-        chart_clauses = [*clauses, _non_transfer_clause("t")]
-        chart_values = values
         rollup = request.args.get("leaf", "") != "1"
-        category_expr = "COALESCE(parent.name, c.name)" if rollup else "c.name"
-        spend_rows = connection.execute(
-            "SELECT COALESCE(" + category_expr + ", 'Uncategorized'), SUM(-t.amount) "
-            "FROM transactions t JOIN accounts a ON a.id=t.account_id LEFT JOIN account_owners ao ON ao.account_id=a.id LEFT JOIN categories c ON c.id=t.category_id LEFT JOIN categories parent ON parent.id=c.parent_id WHERE t.amount < 0"
-            + ((" AND " + " AND ".join(chart_clauses)) if chart_clauses else "")
-            + (
-                " GROUP BY COALESCE(parent.id, c.id), COALESCE(parent.name, c.name)"
-                if rollup
-                else " GROUP BY t.category_id, c.name"
-            )
-            + " ORDER BY 2 DESC",
-            chart_values,
-        ).fetchall()
-        refund_spend = connection.execute(
-            """SELECT COALESCE(" + category_expr + ", 'Uncategorized'), SUM(-rt.amount)
-               FROM refunds r JOIN transactions rt ON rt.account_id=r.refund_account_id AND rt.transaction_id=r.refund_transaction_id
-               JOIN transactions t ON t.account_id=r.purchase_account_id AND t.transaction_id=r.purchase_transaction_id
-               JOIN accounts a ON a.id=rt.account_id LEFT JOIN account_owners ao ON ao.account_id=a.id
-               LEFT JOIN categories c ON c.id=t.category_id LEFT JOIN categories parent ON parent.id=c.parent_id
-               WHERE 1=1"""
-            + (
-                (
-                    " AND "
-                    + " AND ".join(
-                        clause.replace(
-                            "COALESCE(t.posted_date, t.transacted_at)",
-                            "COALESCE(rt.posted_date, rt.transacted_at)",
-                        )
-                        for clause in chart_clauses
-                    )
-                )
-                if chart_clauses
-                else ""
-            )
-            + (
-                " GROUP BY COALESCE(parent.id,c.id),COALESCE(parent.name,c.name)"
-                if rollup
-                else " GROUP BY t.category_id,c.name"
-            ),
-            chart_values,
-        ).fetchall()
-        spend_totals = {name: float(amount or 0) for name, amount in spend_rows}
-        for name, amount in refund_spend:
-            spend_totals[name] = spend_totals.get(name, 0) - float(amount or 0)
-        spend_rows = [(name, max(amount, 0)) for name, amount in spend_totals.items()]
+        spend_rows = _query_spend_rows(
+            connection, base_clauses, base_values, category_ids, rollup
+        )
     finally:
         connection.close()
     transactions_data = [
@@ -1537,6 +1678,9 @@ def transactions():
         row["refund_association"] = association[0] if association else None
         row["refund_account_id"] = association[1] if association else None
         row["refund_transaction_id"] = association[2] if association else None
+        tx_splits = splits_by_tx.get((row["account_id"], row["transaction_id"]), [])
+        row["splits"] = tx_splits
+        row["is_split"] = bool(tx_splits)
     filters = {
         "account_id": account_id,
         "category_id": category_ids,
@@ -1552,27 +1696,7 @@ def transactions():
         "sort": sort,
         "order": order,
     }
-    spend_total = sum(amount for _, amount in spend_rows)
-    palette = [
-        "#4778a8",
-        "#e08b45",
-        "#65a36e",
-        "#b65d5d",
-        "#8a70ad",
-        "#c5a537",
-        "#4b9b9a",
-        "#ce719b",
-        "#7d8791",
-        "#9b704d",
-    ]
-    spend_breakdown = []
-    spend_rows.sort(key=lambda row: row[1], reverse=True)
-    for index, (name, amount) in enumerate(spend_rows):
-        percent = amount / spend_total * 100 if spend_total else 0
-        color = palette[index % len(palette)]
-        spend_breakdown.append(
-            {"name": name, "amount": amount, "percent": percent, "color": color}
-        )
+    spend_total, spend_breakdown = _format_spend_breakdown(spend_rows)
     return render_template(
         "transactions.html",
         transactions=transactions_data,
@@ -1602,7 +1726,7 @@ def transaction_spend():
     month = request.args.get("month", "").strip()
     start_date = request.args.get("start_date", "").strip()
     end_date = request.args.get("end_date", "").strip()
-    clauses, values = [_non_transfer_clause("t")], []
+    clauses, values = [], []
     if start_date:
         clauses.append("COALESCE(t.posted_date, t.transacted_at) >= ?")
         values.append(start_date)
@@ -1614,8 +1738,6 @@ def transaction_spend():
         values.append(month)
     selected = request.args.getlist("category_id")
     rollup = request.args.get("leaf", "") != "1"
-    category_ids = []
-    category_clauses = []
     account_id = request.args.get("account_id", "").strip()
     owner = request.args.get("owner", "").strip()
     pending = request.args.get("pending", "").strip()
@@ -1646,68 +1768,12 @@ def transaction_spend():
             values.append(float(max_amount))
     except ValueError:
         max_amount = ""
-    for value in selected:
-        if value == "uncategorized":
-            category_clauses.append("t.category_id IS NULL")
-        else:
-            try:
-                category_ids.append(int(value))
-            except ValueError:
-                continue
-    if category_ids:
-        placeholders = ",".join("?" for _ in category_ids)
-        category_clauses.append(
-            "t.category_id IN (SELECT id FROM categories WHERE id IN ("
-            + placeholders
-            + ") OR parent_id IN ("
-            + placeholders
-            + "))"
-        )
-        values.extend(category_ids * 2)
-    if category_clauses:
-        clauses.append("(" + " OR ".join(category_clauses) + ")")
     connection = _connect()
     try:
-        category_expr = "COALESCE(parent.name, c.name)" if rollup else "c.name"
-        rows = connection.execute(
-            "SELECT COALESCE(" + category_expr + ", 'Uncategorized'), SUM(-t.amount) "
-            "FROM transactions t JOIN accounts a ON a.id=t.account_id LEFT JOIN account_owners ao ON ao.account_id=a.id LEFT JOIN categories c ON c.id=t.category_id LEFT JOIN categories parent ON parent.id=c.parent_id "
-            "WHERE t.amount < 0 AND "
-            + " AND ".join(clauses)
-            + (
-                " GROUP BY COALESCE(parent.id, c.id), COALESCE(parent.name, c.name)"
-                if rollup
-                else " GROUP BY t.category_id, c.name"
-            )
-            + " ORDER BY 1 COLLATE NOCASE",
-            values,
-        ).fetchall()
+        spend_rows = _query_spend_rows(connection, clauses, values, selected, rollup)
     finally:
         connection.close()
-    palette = [
-        "#4778a8",
-        "#e08b45",
-        "#65a36e",
-        "#b65d5d",
-        "#8a70ad",
-        "#c5a537",
-        "#4b9b9a",
-        "#ce719b",
-        "#7d8791",
-        "#9b704d",
-    ]
-    total = sum(float(amount) for _, amount in rows)
-    breakdown = [
-        {
-            "name": name,
-            "amount": float(amount),
-            "percent": float(amount) / total * 100 if total else 0,
-            "color": palette[index % len(palette)],
-        }
-        for index, (name, amount) in enumerate(
-            sorted(rows, key=lambda row: row[1], reverse=True)
-        )
-    ]
+    total, breakdown = _format_spend_breakdown(spend_rows)
     return jsonify({"total": total, "breakdown": breakdown})
 
 
@@ -2010,12 +2076,20 @@ def update_transaction_category(account_id, transaction_id):
                 flash("Choose a valid category.", "error")
             else:
                 connection.execute(
+                    "DELETE FROM transaction_splits WHERE account_id=? AND transaction_id=?",
+                    (account_id, transaction_id),
+                )
+                connection.execute(
                     "UPDATE transactions SET category_id=?, is_manual_category=1, rule_id=NULL WHERE account_id=? AND transaction_id=?",
                     (category_id, account_id, transaction_id),
                 )
         else:
             from budget.categorizer import categorize_transaction
 
+            connection.execute(
+                "DELETE FROM transaction_splits WHERE account_id=? AND transaction_id=?",
+                (account_id, transaction_id),
+            )
             transaction = connection.execute(
                 "SELECT description, amount, category_id, rule_id FROM transactions WHERE account_id=? AND transaction_id=?",
                 (account_id, transaction_id),
@@ -2055,6 +2129,161 @@ def update_transaction_category(account_id, transaction_id):
     if not return_to.startswith("/") or return_to.startswith("//"):
         return_to = url_for("transactions")
     return redirect(return_to)
+
+
+def _clear_transaction_splits(connection, account_id, transaction_id, tx_row):
+    """Remove all splits for a transaction and restore rule categorization."""
+    from budget.categorizer import categorize_transaction
+
+    connection.execute(
+        "DELETE FROM transaction_splits WHERE account_id=? AND transaction_id=?",
+        (account_id, transaction_id),
+    )
+    category_id, rule_id = categorize_transaction(
+        connection,
+        {
+            "description": tx_row[0],
+            "amount": tx_row[1],
+            "category_id": None,
+            "rule_id": None,
+            "is_manual_category": 0,
+        },
+    )
+    connection.execute(
+        "UPDATE transactions SET category_id=?, rule_id=?, is_manual_category=0 WHERE account_id=? AND transaction_id=?",
+        (category_id, rule_id, account_id, transaction_id),
+    )
+    return category_id
+
+
+@app.get("/api/transactions/<account_id>/<transaction_id>/splits")
+def get_transaction_splits(account_id, transaction_id):
+    connection = _connect()
+    try:
+        tx = connection.execute(
+            "SELECT description, amount, category_id, COALESCE(posted_date, transacted_at) "
+            "FROM transactions WHERE account_id=? AND transaction_id=?",
+            (account_id, transaction_id),
+        ).fetchone()
+        if tx is None:
+            return jsonify({"error": "Transaction not found."}), 404
+        splits = _fetch_splits_for_transactions(
+            connection, [(account_id, transaction_id)]
+        ).get((account_id, transaction_id), [])
+        return jsonify(
+            {
+                "account_id": account_id,
+                "transaction_id": transaction_id,
+                "description": tx[0],
+                "amount": float(tx[1]),
+                "category_id": tx[2],
+                "date": tx[3] or "",
+                "splits": splits,
+            }
+        )
+    finally:
+        connection.close()
+
+
+@app.route(
+    "/transactions/<account_id>/<transaction_id>/splits",
+    methods=["POST", "DELETE"],
+)
+def save_transaction_splits(account_id, transaction_id):
+    connection = _connect()
+    try:
+        tx = connection.execute(
+            "SELECT description, amount FROM transactions WHERE account_id=? AND transaction_id=?",
+            (account_id, transaction_id),
+        ).fetchone()
+        if tx is None:
+            return jsonify({"error": "Transaction not found."}), 404
+        tx_amount = float(tx[1])
+
+        if request.method == "DELETE":
+            _clear_transaction_splits(connection, account_id, transaction_id, tx)
+            connection.commit()
+            return jsonify({"splits": [], "is_split": False})
+
+        payload = request.get_json(silent=True) or {}
+        raw_splits = payload.get("splits")
+        if raw_splits is None:
+            return jsonify({"error": "Missing splits payload."}), 400
+        if len(raw_splits) == 0:
+            _clear_transaction_splits(connection, account_id, transaction_id, tx)
+            connection.commit()
+            return jsonify({"splits": [], "is_split": False})
+        if len(raw_splits) < 2:
+            return (
+                jsonify(
+                    {
+                        "error": "A split transaction requires at least 2 split lines (or clear all splits to unsplit)."
+                    }
+                ),
+                400,
+            )
+
+        parsed_splits = []
+        valid_category_ids = {
+            row[0] for row in connection.execute("SELECT id FROM categories").fetchall()
+        }
+        for idx, item in enumerate(raw_splits):
+            if not isinstance(item, dict):
+                return jsonify({"error": f"Split #{idx + 1} is invalid."}), 400
+            raw_cat = item.get("category_id")
+            if raw_cat in (None, ""):
+                cat_id = None
+            else:
+                try:
+                    cat_id = int(raw_cat)
+                except (TypeError, ValueError):
+                    return jsonify({"error": f"Split #{idx + 1} has an invalid category."}), 400
+                if cat_id not in valid_category_ids:
+                    return jsonify({"error": f"Split #{idx + 1} references an unknown category."}), 400
+            try:
+                amt = float(item.get("amount"))
+            except (TypeError, ValueError):
+                return jsonify({"error": f"Split #{idx + 1} has an invalid amount."}), 400
+            if not math.isfinite(amt) or abs(amt) < 0.005:
+                return jsonify({"error": f"Split #{idx + 1} amount must be non-zero."}), 400
+            note = str(item.get("note") or "").strip()
+            parsed_splits.append((cat_id, round(amt, 2), note, idx))
+
+        total_split = sum(item[1] for item in parsed_splits)
+        if abs(total_split - tx_amount) >= 0.005:
+            return (
+                jsonify(
+                    {
+                        "error": f"Split amounts (${total_split:.2f}) must sum to the transaction amount (${tx_amount:.2f})."
+                    }
+                ),
+                400,
+            )
+
+        connection.execute(
+            "DELETE FROM transaction_splits WHERE account_id=? AND transaction_id=?",
+            (account_id, transaction_id),
+        )
+        connection.executemany(
+            "INSERT INTO transaction_splits (account_id, transaction_id, category_id, amount, note, sort_order) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            [
+                (account_id, transaction_id, cat_id, amt, note, idx)
+                for cat_id, amt, note, idx in parsed_splits
+            ],
+        )
+        connection.execute(
+            "UPDATE transactions SET category_id=NULL, rule_id=NULL, is_manual_category=1 "
+            "WHERE account_id=? AND transaction_id=?",
+            (account_id, transaction_id),
+        )
+        connection.commit()
+        saved = _fetch_splits_for_transactions(
+            connection, [(account_id, transaction_id)]
+        ).get((account_id, transaction_id), [])
+        return jsonify({"splits": saved, "is_split": True})
+    finally:
+        connection.close()
 
 
 if __name__ == "__main__":

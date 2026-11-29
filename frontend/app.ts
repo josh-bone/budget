@@ -312,9 +312,268 @@ function initTrend(): void {
     });
 }
 
+interface SplitLine {
+  id?: number;
+  category_id: number | null;
+  category?: string;
+  amount: number;
+  note: string;
+}
+
+interface TransactionSplitsPayload {
+  account_id: string;
+  transaction_id: string;
+  description: string;
+  amount: number;
+  category_id: number | null;
+  date: string;
+  splits: SplitLine[];
+}
+
+function initTransactionSplitting(): void {
+  const modal = document.getElementById("splitModal") as HTMLDialogElement | null;
+  const rowsContainer = document.getElementById("splitRows");
+  const template = document.getElementById("splitCategoryOptions") as HTMLTemplateElement | null;
+  const txMeta = document.getElementById("splitTxMeta");
+  const allocatedEl = document.getElementById("splitAllocated");
+  const remainingEl = document.getElementById("splitRemaining");
+  const errorEl = document.getElementById("splitError");
+  const addBtn = document.getElementById("splitAddBtn") as HTMLButtonElement | null;
+  const saveBtn = document.getElementById("splitSaveBtn") as HTMLButtonElement | null;
+  const cancelBtn = document.getElementById("splitCancelBtn") as HTMLButtonElement | null;
+  const closeBtn = document.getElementById("splitCloseBtn") as HTMLButtonElement | null;
+  const unsplitBtn = document.getElementById("splitUnsplitBtn") as HTMLButtonElement | null;
+
+  if (
+    !modal ||
+    !rowsContainer ||
+    !template ||
+    !txMeta ||
+    !allocatedEl ||
+    !remainingEl ||
+    !errorEl ||
+    !addBtn ||
+    !saveBtn ||
+    !cancelBtn ||
+    !closeBtn ||
+    !unsplitBtn
+  ) {
+    return;
+  }
+
+  let currentAccountId = "";
+  let currentTxId = "";
+  let targetMagnitude = 0;
+  let txSign = -1;
+
+  const formatMoney = (val: number): string => `$${val.toFixed(2)}`;
+
+  const showError = (msg: string | null): void => {
+    if (!msg) {
+      errorEl.hidden = true;
+      errorEl.textContent = "";
+    } else {
+      errorEl.hidden = false;
+      errorEl.textContent = msg;
+    }
+  };
+
+  const getRowInputs = () =>
+    Array.from(rowsContainer.querySelectorAll<HTMLElement>(".split-row")).map((rowEl) => ({
+      rowEl,
+      select: rowEl.querySelector<HTMLSelectElement>("select")!,
+      amountInput: rowEl.querySelector<HTMLInputElement>('input[type="number"]')!,
+      noteInput: rowEl.querySelector<HTMLInputElement>('input[type="text"]')!,
+      removeBtn: rowEl.querySelector<HTMLButtonElement>(".split-remove-btn")!,
+    }));
+
+  const updateTotals = (): void => {
+    const inputs = getRowInputs();
+    let allocated = 0;
+    let hasZeroOrInvalid = false;
+    for (const { amountInput } of inputs) {
+      const val = Number.parseFloat(amountInput.value);
+      if (!Number.isFinite(val) || Math.abs(val) < 0.005) {
+        hasZeroOrInvalid = true;
+      } else {
+        allocated += val;
+      }
+    }
+    const remaining = Math.round((targetMagnitude - allocated) * 100) / 100;
+    allocatedEl.textContent = formatMoney(allocated);
+    remainingEl.textContent = formatMoney(remaining);
+
+    const isExact = Math.abs(remaining) < 0.005;
+    const validCount = inputs.length >= 2;
+    saveBtn.disabled = !validCount || !isExact || hasZeroOrInvalid;
+
+    inputs.forEach(({ removeBtn }) => {
+      removeBtn.disabled = inputs.length <= 2;
+    });
+  };
+
+  const addSplitRow = (categoryId: number | null, amountVal: string, note: string): void => {
+    const rowEl = document.createElement("div");
+    rowEl.className = "split-row";
+
+    const select = document.createElement("select");
+    select.setAttribute("aria-label", "Split category");
+    select.appendChild(template.content.cloneNode(true));
+    select.value = categoryId !== null ? String(categoryId) : "";
+
+    const amountInput = document.createElement("input");
+    amountInput.type = "number";
+    amountInput.step = "0.01";
+    amountInput.placeholder = "0.00";
+    amountInput.setAttribute("aria-label", "Split amount");
+    amountInput.value = amountVal;
+    amountInput.dataset.auto = amountVal === "" ? "1" : "0";
+
+    const noteInput = document.createElement("input");
+    noteInput.type = "text";
+    noteInput.placeholder = "Optional note";
+    noteInput.setAttribute("aria-label", "Split note");
+    noteInput.value = note;
+
+    const removeBtn = document.createElement("button");
+    removeBtn.type = "button";
+    removeBtn.className = "split-remove-btn";
+    removeBtn.textContent = "×";
+    removeBtn.setAttribute("aria-label", "Remove split");
+    removeBtn.addEventListener("click", () => {
+      rowEl.remove();
+      updateTotals();
+    });
+
+    amountInput.addEventListener("input", () => {
+      amountInput.dataset.auto = "0";
+      const inputs = getRowInputs();
+      if (inputs.length === 2 && inputs[0].amountInput === amountInput) {
+        const firstVal = Number.parseFloat(amountInput.value);
+        if (Number.isFinite(firstVal) && inputs[1].amountInput.dataset.auto === "1") {
+          const rem = Math.round((targetMagnitude - firstVal) * 100) / 100;
+          inputs[1].amountInput.value = rem > 0 ? rem.toFixed(2) : "";
+        }
+      }
+      showError(null);
+      updateTotals();
+    });
+
+    rowEl.append(select, amountInput, noteInput, removeBtn);
+    rowsContainer.appendChild(rowEl);
+    updateTotals();
+  };
+
+  document.querySelectorAll<HTMLButtonElement>(".split-btn").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const accountId = btn.dataset.accountId ?? "";
+      const txId = btn.dataset.transactionId ?? "";
+      if (!accountId || !txId) return;
+      currentAccountId = accountId;
+      currentTxId = txId;
+      showError(null);
+
+      try {
+        const res = await fetch(
+          `/api/transactions/${encodeURIComponent(accountId)}/${encodeURIComponent(txId)}/splits`
+        );
+        const data = (await res.json()) as TransactionSplitsPayload | { error: string };
+        if (!res.ok || "error" in data) {
+          throw new Error("error" in data ? data.error : "Could not load splits.");
+        }
+        txSign = data.amount < 0 ? -1 : 1;
+        targetMagnitude = Math.round(Math.abs(data.amount) * 100) / 100;
+        const kindLabel = data.amount < 0 ? "Expense" : "Income/Refund";
+        txMeta.textContent = `${data.description} (${data.date}) — ${kindLabel} ${formatMoney(targetMagnitude)}`;
+
+        rowsContainer.innerHTML = "";
+        if (data.splits.length >= 2) {
+          unsplitBtn.hidden = false;
+          for (const s of data.splits) {
+            const mag = Math.round((s.amount * txSign) * 100) / 100;
+            addSplitRow(s.category_id, mag.toFixed(2), s.note);
+          }
+        } else {
+          unsplitBtn.hidden = true;
+          addSplitRow(data.category_id, "", "");
+          addSplitRow(null, "", "");
+          const inputs = getRowInputs();
+          if (inputs[1]) inputs[1].amountInput.dataset.auto = "1";
+        }
+        updateTotals();
+        modal.showModal();
+      } catch (err) {
+        window.alert(err instanceof Error ? err.message : "Could not load transaction splits.");
+      }
+    });
+  });
+
+  addBtn.addEventListener("click", () => {
+    const inputs = getRowInputs();
+    let allocated = 0;
+    for (const { amountInput } of inputs) {
+      const val = Number.parseFloat(amountInput.value);
+      if (Number.isFinite(val)) allocated += val;
+    }
+    const remaining = Math.round((targetMagnitude - allocated) * 100) / 100;
+    addSplitRow(null, remaining > 0 ? remaining.toFixed(2) : "", "");
+  });
+
+  cancelBtn.addEventListener("click", () => modal.close());
+  closeBtn.addEventListener("click", () => modal.close());
+
+  saveBtn.addEventListener("click", async () => {
+    showError(null);
+    const inputs = getRowInputs();
+    const splits = inputs.map(({ select, amountInput, noteInput }) => ({
+      category_id: select.value ? Number(select.value) : null,
+      amount: Math.round(Number.parseFloat(amountInput.value) * txSign * 100) / 100,
+      note: noteInput.value.trim(),
+    }));
+    saveBtn.disabled = true;
+    try {
+      const res = await fetch(
+        `/transactions/${encodeURIComponent(currentAccountId)}/${encodeURIComponent(currentTxId)}/splits`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "X-Requested-With": "fetch" },
+          body: JSON.stringify({ splits }),
+        }
+      );
+      const result = (await res.json()) as { error?: string };
+      if (!res.ok) throw new Error(result.error ?? "Failed to save splits.");
+      window.location.reload();
+    } catch (err) {
+      showError(err instanceof Error ? err.message : "Failed to save splits.");
+      updateTotals();
+    }
+  });
+
+  unsplitBtn.addEventListener("click", async () => {
+    showError(null);
+    unsplitBtn.disabled = true;
+    try {
+      const res = await fetch(
+        `/transactions/${encodeURIComponent(currentAccountId)}/${encodeURIComponent(currentTxId)}/splits`,
+        {
+          method: "DELETE",
+          headers: { "X-Requested-With": "fetch" },
+        }
+      );
+      const result = (await res.json()) as { error?: string };
+      if (!res.ok) throw new Error(result.error ?? "Failed to remove splits.");
+      window.location.reload();
+    } catch (err) {
+      showError(err instanceof Error ? err.message : "Failed to remove splits.");
+      unsplitBtn.disabled = false;
+    }
+  });
+}
+
 initCategoryDropdown();
 initDateFilters();
 initCategoryEditing();
+initTransactionSplitting();
 initTrend();
 const pie = document.querySelector<HTMLCanvasElement>(".spend canvas");
 if (pie) {

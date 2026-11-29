@@ -205,6 +205,24 @@ def _connect(db_path: str | os.PathLike[str] | None = None) -> sqlite3.Connectio
     connection.execute(
         "CREATE INDEX IF NOT EXISTS idx_transactions_sort_date ON transactions(COALESCE(posted_date, transacted_at) DESC)"
     )
+    connection.execute("""CREATE TABLE IF NOT EXISTS transaction_splits (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        account_id TEXT NOT NULL,
+        transaction_id TEXT NOT NULL,
+        category_id INTEGER REFERENCES categories(id) ON DELETE SET NULL,
+        amount REAL NOT NULL,
+        note TEXT NOT NULL DEFAULT '',
+        sort_order INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL DEFAULT (datetime('now')),
+        FOREIGN KEY (account_id, transaction_id)
+            REFERENCES transactions(account_id, transaction_id) ON UPDATE CASCADE ON DELETE CASCADE
+    )""")
+    connection.execute(
+        "CREATE INDEX IF NOT EXISTS idx_transaction_splits_tx ON transaction_splits(account_id, transaction_id, sort_order, id)"
+    )
+    connection.execute(
+        "CREATE INDEX IF NOT EXISTS idx_transaction_splits_category ON transaction_splits(category_id)"
+    )
     transaction_columns = {
         row[1] for row in connection.execute("PRAGMA table_info(transactions)")
     }
@@ -225,7 +243,7 @@ def _connect(db_path: str | os.PathLike[str] | None = None) -> sqlite3.Connectio
         connection.execute(
             "ALTER TABLE balance_snapshots ADD COLUMN source TEXT NOT NULL DEFAULT 'manual'"
         )
-    connection.execute("PRAGMA user_version = 10")
+    connection.execute("PRAGMA user_version = 11")
     return connection
 
 

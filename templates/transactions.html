@@ -13,7 +13,8 @@ body{font:16px system-ui;color:#222}a{color:#245}h1{margin:1.5rem 0}form.filters
 .cat-menu label:hover{background:#f4f5f7}
 .cat-menu input{margin:0;padding:0}
 .cat-select-all{border-bottom:1px solid #ddd;font-weight:600;margin-bottom:.2rem}
-table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:.6rem;border-bottom:1px solid #ddd;vertical-align:top}th{white-space:nowrap}.amount{text-align:right;white-space:nowrap}.pending,.manual{font-size:.75rem;border-radius:1rem;background:#fff1c2;padding:.15rem .5rem;color:#654b00;white-space:nowrap}.manual{background:#e8eef8;color:#345}.description{min-width:18rem}.actions{white-space:nowrap}.pagination{display:flex;justify-content:space-between;margin:1rem 0}.muted{color:#666;font-size:.9rem}.spend{display:grid;grid-template-columns:220px 1fr;gap:1.5rem;align-items:center;padding:1rem;background:#f8f9fa;border-radius:.5rem}.pie{display:block;width:200px;height:200px;margin:auto;cursor:pointer}.pie-tooltip{position:fixed;z-index:10;pointer-events:none;padding:.35rem .55rem;background:#222;color:#fff;border-radius:.25rem;font-size:.85rem;box-shadow:0 2px 6px #0003}.pie-tooltip[hidden]{display:none}.legend{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:.5rem 1rem;list-style:none;padding:0}.legend li{display:flex;gap:.5rem;align-items:center}.swatch{width:.8rem;height:.8rem;border-radius:2px;flex:none}@media(max-width:600px){.spend{grid-template-columns:1fr}.pie{width:170px;height:170px}}
+table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:.6rem;border-bottom:1px solid #ddd;vertical-align:top}th{white-space:nowrap}.amount{text-align:right;white-space:nowrap}.pending,.manual,.split-badge{font-size:.75rem;border-radius:1rem;background:#fff1c2;padding:.15rem .5rem;color:#654b00;white-space:nowrap}.manual{background:#e8eef8;color:#345}.split-badge{background:#e4f3ea;color:#1f5c35}.split-summary{list-style:none;margin:.3rem 0 0;padding:0;font-size:.88rem;display:flex;flex-direction:column;gap:.2rem}.split-note{color:#666;font-size:.82rem}.description{min-width:18rem}.actions{white-space:nowrap}.actions button,.actions a{margin-right:.35rem}
+dialog.split-modal{border:1px solid #ccc;border-radius:.5rem;padding:1.25rem;max-width:640px;width:92vw;box-shadow:0 12px 32px rgba(0,0,0,.2)}dialog.split-modal::backdrop{background:rgba(0,0,0,.4)}.split-modal-header{display:flex;justify-content:space-between;align-items:flex-start;gap:1rem;margin-bottom:.75rem}.split-modal-header h2{margin:0;font-size:1.2rem}.split-rows{display:flex;flex-direction:column;gap:.5rem;margin:.75rem 0}.split-row{display:grid;grid-template-columns:1fr 110px 1fr auto;gap:.5rem;align-items:center}.split-status{display:flex;justify-content:space-between;align-items:center;padding:.5rem .75rem;background:#f4f5f7;border-radius:.25rem;margin:.75rem 0;font-size:.95rem}.split-error{color:#a02020;font-size:.9rem;margin:.4rem 0}.split-modal-footer{display:flex;justify-content:space-between;align-items:center;gap:.5rem;margin-top:1rem}.split-modal-actions{display:flex;gap:.5rem;margin-left:auto}@media(max-width:600px){.split-row{grid-template-columns:1fr}}.pagination{display:flex;justify-content:space-between;margin:1rem 0}.muted{color:#666;font-size:.9rem}.spend{display:grid;grid-template-columns:220px 1fr;gap:1.5rem;align-items:center;padding:1rem;background:#f8f9fa;border-radius:.5rem}.pie{display:block;width:200px;height:200px;margin:auto;cursor:pointer}.pie-tooltip{position:fixed;z-index:10;pointer-events:none;padding:.35rem .55rem;background:#222;color:#fff;border-radius:.25rem;font-size:.85rem;box-shadow:0 2px 6px #0003}.pie-tooltip[hidden]{display:none}.legend{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:.5rem 1rem;list-style:none;padding:0}.legend li{display:flex;gap:.5rem;align-items:center}.swatch{width:.8rem;height:.8rem;border-radius:2px;flex:none}@media(max-width:600px){.spend{grid-template-columns:1fr}.pie{width:170px;height:170px}}
   </style>
 {% endblock %}
 {% block content %}
@@ -126,12 +127,29 @@ table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:.6rem;bo
       <table><thead><tr><th><a href="{{ url_for('transactions', **dict(filters, sort='date', order='desc' if sort != 'date' or order == 'asc' else 'asc')) }}">Date{% if sort == "date" %} {{ '↑' if order == 'asc' else '↓' }}{% endif %}</a></th><th>Account</th><th>Description</th><th class="amount"><a href="{{ url_for('transactions', **dict(filters, sort='amount', order=next_amount_order)) }}">Amount{% if sort == "amount" %} {{ '↑' if order == 'asc' else '↓' }}{% endif %}</a></th><th>Category</th><th>Actions</th></tr></thead><tbody>
         {% for row in transactions %}<tr><td>{{ row.date or '' }}</td><td>{{ row.account }}</td><td class="description">{{ row.description }} {% if row.pending %}<span class="pending">Pending</span>{% endif %}{% if row.refund_association %}<span class="muted"> · {{ row.refund_association }}</span>{% endif %}</td>
         <td class="amount">{{ '-${:,.2f}'.format(-row.amount) if row.amount < 0 else '+${:,.2f}'.format(row.amount) }}</td>
-        <td><form class="category-form"
+        <td>
+          {% if row.is_split %}
+            <span class="split-badge">Split</span>
+            <ul class="split-summary">
+              {% for s in row.splits %}
+                <li>
+                  <strong>{{ s.category }}</strong>: {{ '-${:,.2f}'.format(-s.amount) if s.amount < 0 else '+${:,.2f}'.format(s.amount) }}
+                  {% if s.note %}<span class="split-note">— {{ s.note }}</span>{% endif %}
+                </li>
+              {% endfor %}
+            </ul>
+          {% else %}
+            <form class="category-form"
                   method="post"
                   action="{{ url_for('update_transaction_category', account_id=row.account_id, transaction_id=row.transaction_id) }}"><input type="hidden"
                                                                                                                                              name="return_to"
-                                                                                                                                             value="{{ request.full_path if request.query_string else request.path }}"><select name="category_id" aria-label="Category for {{ row.description }}"><option value="">Uncategorized</option>{% for id,name in categories %}<option value="{{ id }}" {% if row.category_id == id %}selected{% endif %}>{{ name }}</option>{% endfor %}</select><button type="submit">Save</button>{% if row.manual %} <span class="manual" title="Manually categorized">Manual</span>{% endif %}</form></td>
-        <td class="actions"><a href="{{ url_for('rules', description=row.description, category_id=row.category_id or '') }}">+ Rule</a>{% if row.refund_association %}<form method="post"
+                                                                                                                                             value="{{ request.full_path if request.query_string else request.path }}"><select name="category_id" aria-label="Category for {{ row.description }}"><option value="">Uncategorized</option>{% for id,name in categories %}<option value="{{ id }}" {% if row.category_id == id %}selected{% endif %}>{{ name }}</option>{% endfor %}</select><button type="submit">Save</button>{% if row.manual %} <span class="manual" title="Manually categorized">Manual</span>{% endif %}</form>
+          {% endif %}
+        </td>
+        <td class="actions"><button type="button"
+                                    class="split-btn"
+                                    data-account-id="{{ row.account_id }}"
+                                    data-transaction-id="{{ row.transaction_id }}">{{ 'Edit Split' if row.is_split else 'Split' }}</button>{% if not row.is_split %}<a href="{{ url_for('rules', description=row.description, category_id=row.category_id or '') }}">+ Rule</a>{% endif %}{% if row.refund_association %}<form method="post"
                                                                                                                                                                             action="{{ url_for('undo_refund') }}"
                                                                                                                                                                             style="display:inline"><input type="hidden"
                                                                                                                                                                                                           name="refund_account_id"
@@ -141,13 +159,40 @@ table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:.6rem;bo
                                                                                                                                                                                                                                                                                                                                                                method="post"
                                                                                                                                                                                                                                                                                                                                                                action="{{ url_for('update_transaction_category', account_id=row.account_id, transaction_id=row.transaction_id) }}"
                                                                                                                                                                                                                                                                                                                                                                style="display:inline;
-                                                                                                                                                                                                                                                                                                                                                                      {% if not row.manual %}display:none{% endif %}"><input type="hidden" name="category_id" value=""><input type="hidden"
+                                                                                                                                                                                                                                                                                                                                                                      {% if not row.manual or row.is_split %}display:none{% endif %}"><input type="hidden" name="category_id" value=""><input type="hidden"
                                                                                                                                                                                                                                                                                                                                                                                                                                                                               name="return_to"
                                                                                                                                                                                                                                                                                                                                                                                                                                                                               value="{{ request.full_path if request.query_string else request.path }}"><button type="submit">Reset to Auto</button></form></td></tr>
     {% else %}<tr><td colspan="6">No transactions match these filters.</td></tr>{% endfor %}
     </tbody>
   </table>
   <nav class="pagination">{% if page > 1 %}<a href="{{ url_for('transactions', page=page-1, **filters) }}">← Previous</a>{% else %}<span></span>{% endif %}<span>Page {{ page }} of {{ pages }}</span>{% if page < pages %}<a href="{{ url_for('transactions', page=page+1, **filters) }}">Next →</a>{% endif %}</nav>
+  <template id="splitCategoryOptions">
+    <option value="">Uncategorized</option>
+    {% for id, name in categories %}<option value="{{ id }}">{{ name }}</option>{% endfor %}
+  </template>
+  <dialog id="splitModal" class="split-modal" aria-labelledby="splitModalTitle">
+    <div class="split-modal-header">
+      <div>
+        <h2 id="splitModalTitle">Split Transaction</h2>
+        <p id="splitTxMeta" class="muted"></p>
+      </div>
+      <button type="button" id="splitCloseBtn" aria-label="Close">×</button>
+    </div>
+    <div id="splitRows" class="split-rows"></div>
+    <button type="button" id="splitAddBtn">+ Add split</button>
+    <div class="split-status">
+      <span>Allocated: <strong id="splitAllocated">$0.00</strong></span>
+      <span>Remaining: <strong id="splitRemaining">$0.00</strong></span>
+    </div>
+    <p id="splitError" class="split-error" hidden></p>
+    <div class="split-modal-footer">
+      <button type="button" id="splitUnsplitBtn" hidden>Unsplit</button>
+      <div class="split-modal-actions">
+        <button type="button" id="splitCancelBtn">Cancel</button>
+        <button type="button" id="splitSaveBtn">Save splits</button>
+      </div>
+    </div>
+  </dialog>
   <script type="module" src="{{ url_for('static', filename='js/app.js') }}"></script>
 </main>
 {% endblock %}

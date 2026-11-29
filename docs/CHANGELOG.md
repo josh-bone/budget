@@ -1,5 +1,11 @@
 # CHANGELOG
 
+## Unreleased
+
+### Added
+
+- Transaction splitting into multiple categories
+
 ## 0.3.0
 
 ### Added
