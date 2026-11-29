@@ -1,9 +1,9 @@
 import importlib.util
 import json
-from pathlib import Path
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
 _APP_PATH = Path(__file__).resolve().parents[2] / "app.py"
 _APP_SPEC = importlib.util.spec_from_file_location("budget_web_app", _APP_PATH)
@@ -263,13 +263,14 @@ def test_report_form_and_server_error_link_include_associated_context():
 
 
 def test_sort_key_orders_month_tabs_and_places_invalid_names_first():
-    names = ["2/2025", "12/2024", "not-a-month", "1/2025"]
+    names = ["2/2025", "12/2024", "12/2025", "not-a-month", "1/2025"]
 
-    assert sorted(names, key=web_app._sort_key) == [
+    assert sorted(names, key=web_app.sort_key) == [
         "not-a-month",
         "12/2024",
         "1/2025",
         "2/2025",
+        "12/2025",
     ]
 
 
