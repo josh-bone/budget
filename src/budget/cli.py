@@ -27,7 +27,7 @@ from budget.utils import sort_key
 logger = logging.getLogger(__name__)
 
 
-def build_args():
+def parse_cli_arguments():
     """Parse and return command-line arguments for the budget CLI.
 
     Returns:
@@ -122,7 +122,7 @@ def build_args():
     return parser.parse_args()
 
 
-def handle_claim(setup_token) -> None:
+def claim_simplefin_token(setup_token) -> None:
     """Claim a SimpleFIN setup token and print the resulting access URL.
 
     Args:
@@ -135,7 +135,7 @@ def handle_claim(setup_token) -> None:
     return
 
 
-def handle_simplefin_cmd(args) -> None:
+def process_simplefin_cli(args) -> None:
     """Handle the `simplefin` and `snapshot` CLI subcommands.
 
     Args:
@@ -167,7 +167,7 @@ def handle_simplefin_cmd(args) -> None:
     return
 
 
-def handle_balance_import(key_file, spreadsheet_id) -> None:
+def import_balance_history_cli(key_file, spreadsheet_id) -> None:
     """Import historical balances from Google Sheets into SQLite.
 
     Args:
@@ -181,7 +181,7 @@ def handle_balance_import(key_file, spreadsheet_id) -> None:
     logger.info("Balance import complete: %d imported, %d skipped.", imported, skipped)
 
 
-def handle_retirement_forecast(
+def run_retirement_forecast_cli(
     args, spreadsheet_id, key_file, sheet_pattern, cells_config, summary_config
 ) -> None:
     """Run and display the retirement Monte Carlo forecast.
@@ -315,18 +315,18 @@ def main():
     Raises:
         ConfigError: If an unknown command is specified.
     """
-    args = build_args()
+    args = parse_cli_arguments()
 
     logging.basicConfig(level=getattr(logging, args.log_level.upper()))
 
     load_dotenv()
 
     if args.command == "simplefin-claim":
-        handle_claim(args.setup_token)
+        claim_simplefin_token(args.setup_token)
         return
 
     if args.command in ("simplefin", "snapshot"):
-        handle_simplefin_cmd(args)
+        process_simplefin_cli(args)
         return
 
     if args.command == "transactions":
@@ -341,7 +341,7 @@ def main():
     spreadsheet_id: str = get_env("SPREADSHEET_ID")
 
     if args.command == "import-balances":
-        handle_balance_import(key_file, spreadsheet_id)
+        import_balance_history_cli(key_file, spreadsheet_id)
         return
 
     config: dict[str, Any] = load_toml()
@@ -356,7 +356,7 @@ def main():
         return
 
     if args.command == "retirement-forecast":
-        handle_retirement_forecast(
+        run_retirement_forecast_cli(
             args, spreadsheet_id, key_file, sheet_pattern, cells_config, summary_config
         )
         return

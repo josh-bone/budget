@@ -5,7 +5,7 @@ from unittest.mock import patch
 import pandas as pd
 import pytest
 
-from budget.cli import handle_retirement_forecast, handle_sheet, main
+from budget.cli import handle_sheet, main, run_retirement_forecast_cli
 from budget.config import ConfigError
 from budget.retirement_forecast import RetirementForecastConfig
 
@@ -122,7 +122,7 @@ def test_retirement_forecast_command_with_all_options(monkeypatch, capsys, tmp_p
     assert "85.0%" in out
 
 
-def test_handle_retirement_forecast_without_sheets_or_optional_args(capsys):
+def test_run_retirement_forecast_cli_without_sheets_or_optional_args(capsys):
     args = SimpleNamespace(
         csv_path=None,
         initial_balance=None,
@@ -144,7 +144,7 @@ def test_handle_retirement_forecast_without_sheets_or_optional_args(capsys):
         patch("budget.cli.list_sheet_names", return_value=["2026-01"]),
         patch("budget.cli.run_retirement_forecast", return_value=fake_result) as run_fc,
     ):
-        handle_retirement_forecast(
+        run_retirement_forecast_cli(
             args, "sheet_id", "key.json", None, {"income": {}}, {}
         )
 
@@ -159,7 +159,7 @@ def test_handle_retirement_forecast_without_sheets_or_optional_args(capsys):
 def test_main_unknown_command_raises_config_error(monkeypatch):
     fake_args = SimpleNamespace(command="bogus", log_level="INFO")
     with (
-        patch("budget.cli.build_args", return_value=fake_args),
+        patch("budget.cli.parse_cli_arguments", return_value=fake_args),
         patch("budget.cli.load_dotenv"),
         patch("budget.cli.get_env", side_effect=["key.json", "sheet_id"]),
         patch("budget.cli.load_toml", return_value={}),
