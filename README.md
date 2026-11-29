@@ -81,8 +81,8 @@ status changes.
 The forecast expects a CSV with `date`, `nominal_return`, and `inflation` columns. A small
 illustrative file is included at
 [docs/example_returns_inflation.csv](docs/example_returns_inflation.csv); replace it with your own
-historical monthly series for meaningful results. This included file is the default, so the
-forecast runs after a fresh clone; pass `--csv-path` to use another file.
+historical monthly series for meaningful results. This included file is the default, so the forecast
+runs after a fresh clone; pass `--csv-path` to use another file.
 
 Legacy Sheets summary expressions support two fields joined by `+`, `-`, `*`, or `/`; field names
 must contain only ASCII letters, digits, and underscores and cannot begin with a digit. The Sheets
@@ -108,26 +108,26 @@ spend chart; it does not filter the transaction table. The Sheets-backed `/month
 and `/refresh` redirect remain legacy paths. The home page and current balances do not require
 Sheets settings.
 
-Keep the dashboard on a trusted machine or network, or put it behind an authenticated reverse
-proxy or VPN. It has no user authentication. The `/refresh` POST accepts only same-host Origin or
-Referer requests. See [Deployment](docs/DEPLOYMENT.md) and [Security](docs/SECURITY.md).
+Keep the dashboard on a trusted machine or network, or put it behind an authenticated reverse proxy
+or VPN. It has no user authentication. The `/refresh` POST accepts only same-host Origin or Referer
+requests. See [Deployment](docs/DEPLOYMENT.md) and [Security](docs/SECURITY.md).
 
 ## Configuration and environment
 
-| Setting                      | Purpose                                                                              | Default                                                                                |
-| ---------------------------- | ------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------- |
-| `SIMPLEFIN_ACCESS_URL`       | SimpleFIN Bridge bearer access URL                                                   | Required for SimpleFIN commands                                                        |
-| `SIMPLEFIN_DAILY_REQUEST_LIMIT` | Maximum all-account SimpleFIN requests per day for this database                  | `24`                                                                                    |
-| `BUDGET_DB_PATH`             | SQLite database file path                                                            | `~/.local/share/budget/balances.sqlite3` (or `$XDG_DATA_HOME/budget/balances.sqlite3`) |
-| `BUDGET_STAGING`             | Show a yellow staging warning banner on every web page (`1`, `true`, `yes`, or `on`) | Disabled                                                                               |
-| `FLASK_SECRET_KEY`           | Stable Flask session signing key for flash messages                                  | Random per process if unset; set for multi-worker/restart persistence                  |
-| `BUDGET_CONFIG`              | TOML config, including `[simplefin.accounts]`; also needed by legacy Sheets commands | Required by commands that load config                                                  |
-| `GOOGLE_SERVICE_ACCOUNT_KEY` | Google service account JSON key for legacy Sheets paths                              | Required only by those paths                                                           |
-| `SPREADSHEET_ID`             | Google spreadsheet ID for legacy Sheets paths                                        | Required only by those paths                                                           |
-| `BUDGET_CACHE_TTL`           | Legacy Sheets dashboard cache lifetime, seconds                                      | `300`                                                                                  |
-| `BUDGET_FETCH_WORKERS`       | Legacy Sheets dashboard parallel fetch workers                                       | `6`                                                                                    |
-| `BUDGET_RESULT_TIMEOUT`      | Legacy Sheets dashboard timeout per sheet future, seconds                            | `20`                                                                                   |
-| `BUDGET_FETCH_TIMEOUT`       | SimpleFIN and Sheets request timeout, seconds                                        | `15`                                                                                   |
+| Setting                         | Purpose                                                                              | Default                                                                                |
+| ------------------------------- | ------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------- |
+| `SIMPLEFIN_ACCESS_URL`          | SimpleFIN Bridge bearer access URL                                                   | Required for SimpleFIN commands                                                        |
+| `SIMPLEFIN_DAILY_REQUEST_LIMIT` | Maximum all-account SimpleFIN requests per day for this database                     | `24`                                                                                   |
+| `BUDGET_DB_PATH`                | SQLite database file path                                                            | `~/.local/share/budget/balances.sqlite3` (or `$XDG_DATA_HOME/budget/balances.sqlite3`) |
+| `BUDGET_STAGING`                | Show a yellow staging warning banner on every web page (`1`, `true`, `yes`, or `on`) | Disabled                                                                               |
+| `FLASK_SECRET_KEY`              | Stable Flask session signing key for flash messages                                  | Random per process if unset; set for multi-worker/restart persistence                  |
+| `BUDGET_CONFIG`                 | TOML config, including `[simplefin.accounts]`; also needed by legacy Sheets commands | Required by commands that load config                                                  |
+| `GOOGLE_SERVICE_ACCOUNT_KEY`    | Google service account JSON key for legacy Sheets paths                              | Required only by those paths                                                           |
+| `SPREADSHEET_ID`                | Google spreadsheet ID for legacy Sheets paths                                        | Required only by those paths                                                           |
+| `BUDGET_CACHE_TTL`              | Legacy Sheets dashboard cache lifetime, seconds                                      | `300`                                                                                  |
+| `BUDGET_FETCH_WORKERS`          | Legacy Sheets dashboard parallel fetch workers                                       | `6`                                                                                    |
+| `BUDGET_RESULT_TIMEOUT`         | Legacy Sheets dashboard timeout per sheet future, seconds                            | `20`                                                                                   |
+| `BUDGET_FETCH_TIMEOUT`          | SimpleFIN and Sheets request timeout, seconds                                        | `15`                                                                                   |
 
 See [Database, backup, and restore](docs/DATABASE.md), [SimpleFIN](docs/SimpleFIN.md), and
 [Deployment](docs/DEPLOYMENT.md).
@@ -166,5 +166,6 @@ npm run test:e2e
 
 Playwright starts the Flask app on `http://127.0.0.1:5005` and uses
 `/tmp/budget-ui-playwright.sqlite3` instead of your normal budget database. The tests add uniquely
-named accounts, categories, and transactions to that database. The test server uses `BUDGET_PORT=5005`
-so it does not conflict with macOS Control Center's AirPlay Receiver on port 5000.
+named accounts, categories, and transactions to that database. The test server uses
+`BUDGET_PORT=5005` so it does not conflict with macOS Control Center's AirPlay Receiver on
+port 5000.
