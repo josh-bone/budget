@@ -34,7 +34,12 @@ def test_sheets_command_fetches_and_prints(monkeypatch, capsys):
     }
     fake_budget = {
         "income": [{"label": "Salary", "cell": "B2", "value": 5000.0}],
-        "summary": {"gross_income": 5000.0, "net_income": None, "total_expenses": 0.0, "disposable": None},
+        "summary": {
+            "gross_income": 5000.0,
+            "net_income": None,
+            "total_expenses": 0.0,
+            "disposable": None,
+        },
     }
     with (
         patch("budget.cli.get_env", side_effect=["key.json", "sheet_id"]),
@@ -82,7 +87,9 @@ def test_retirement_forecast_command_with_all_options(monkeypatch, capsys, tmp_p
         "spreadsheet": {"sheet_pattern": None},
     }
     fake_result = SimpleNamespace(
-        config=RetirementForecastConfig(csv_path=csv_path, target_real_balance=1_000_000.0),
+        config=RetirementForecastConfig(
+            csv_path=csv_path, target_real_balance=1_000_000.0
+        ),
         initial_balance=100000.0,
         monthly_contribution=1500.0,
         probability_of_reaching_target=0.85,
@@ -137,7 +144,9 @@ def test_handle_retirement_forecast_without_sheets_or_optional_args(capsys):
         patch("budget.cli.list_sheet_names", return_value=["2026-01"]),
         patch("budget.cli.run_retirement_forecast", return_value=fake_result) as run_fc,
     ):
-        handle_retirement_forecast(args, "sheet_id", "key.json", None, {"income": {}}, {})
+        handle_retirement_forecast(
+            args, "sheet_id", "key.json", None, {"income": {}}, {}
+        )
 
     kwargs = run_fc.call_args.kwargs
     assert kwargs["latest_budget"] is None

@@ -349,9 +349,7 @@ def test_get_accounts_malformed_list_and_balance_date_edge_cases(caplog):
             {"id": "a2", "name": "Fresh", "balance": "20.00", "balance-date": today_ts},
         ]
     }
-    with patch(
-        "budget.simplefin.requests.get", return_value=response(payload=payload)
-    ):
+    with patch("budget.simplefin.requests.get", return_value=response(payload=payload)):
         result = get_accounts(
             "https://bridge.example/api", {"a1": "BadDate", "a2": "Fresh"}
         )
@@ -381,7 +379,9 @@ def test_get_transactions_env_and_error_paths(monkeypatch):
             ),
         ):
             res = get_transactions(start_date="2024-01-01", end_date="2024-01-02")
-    assert res == [{"id": "a1", "name": "Checking", "owner": "Alice", "transactions": []}]
+    assert res == [
+        {"id": "a1", "name": "Checking", "owner": "Alice", "transactions": []}
+    ]
 
     # Invalid access URL
     with pytest.raises(SimpleFINError, match="malformed transaction data"):

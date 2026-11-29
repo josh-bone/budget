@@ -138,7 +138,9 @@ def test_skips_subcent_amounts_and_handles_missing_rejections_table(tmp_path):
 
     conn = sqlite3.connect(":memory:")
     conn.execute("CREATE TABLE accounts(id TEXT PRIMARY KEY, name TEXT)")
-    conn.execute("INSERT INTO accounts(id, name) VALUES ('a', 'Checking'), ('b', 'Savings')")
+    conn.execute(
+        "INSERT INTO accounts(id, name) VALUES ('a', 'Checking'), ('b', 'Savings')"
+    )
     conn.execute(
         "CREATE TABLE transactions(account_id TEXT, transaction_id TEXT, posted_date TEXT, transacted_at TEXT, amount REAL, description TEXT, pending INTEGER, is_manual_category INTEGER)"
     )

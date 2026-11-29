@@ -1025,7 +1025,15 @@ def _fetch_splits_for_transactions(connection, keys):
         params,
     ).fetchall()
     splits_by_tx = {}
-    for split_id, account_id, transaction_id, category_id, category_name, amount, note in rows:
+    for (
+        split_id,
+        account_id,
+        transaction_id,
+        category_id,
+        category_name,
+        amount,
+        note,
+    ) in rows:
         splits_by_tx.setdefault((account_id, transaction_id), []).append(
             {
                 "id": split_id,
@@ -1089,9 +1097,7 @@ def _query_spend_rows(connection, base_clauses, base_values, category_ids, rollu
         else ""
     )
     refund_spend = connection.execute(
-        "SELECT COALESCE("
-        + category_expr
-        + ", 'Uncategorized'), "
+        "SELECT COALESCE(" + category_expr + ", 'Uncategorized'), "
         "SUM(-rt.amount * CASE WHEN s.id IS NOT NULL AND t.amount != 0 THEN s.amount / t.amount ELSE 1.0 END) "
         "FROM refunds r "
         "JOIN transactions rt ON rt.account_id=r.refund_account_id AND rt.transaction_id=r.refund_transaction_id "
@@ -1101,10 +1107,7 @@ def _query_spend_rows(connection, base_clauses, base_values, category_ids, rollu
         "LEFT JOIN transaction_splits s ON s.account_id=t.account_id AND s.transaction_id=t.transaction_id "
         "LEFT JOIN categories c ON c.id=COALESCE(s.category_id, t.category_id) "
         "LEFT JOIN categories parent ON parent.id=c.parent_id "
-        "WHERE "
-        + transfer_clause
-        + refund_where
-        + group_by,
+        "WHERE " + transfer_clause + refund_where + group_by,
         chart_values,
     ).fetchall()
     spend_totals = {name: float(amount or 0) for name, amount in spend_rows}
@@ -1182,7 +1185,9 @@ def _split_aware_category_filter(
         return "(" + " OR ".join(parts) + ")", params
 
     if split_alias is not None:
-        return _expr_clauses(f"COALESCE({split_alias}.category_id, {transaction_alias}.category_id)")
+        return _expr_clauses(
+            f"COALESCE({split_alias}.category_id, {transaction_alias}.category_id)"
+        )
 
     unsplit_sql, unsplit_params = _expr_clauses(f"{transaction_alias}.category_id")
     split_sql, split_params = _expr_clauses("fs.category_id")
@@ -2237,15 +2242,23 @@ def save_transaction_splits(account_id, transaction_id):
                 try:
                     cat_id = int(raw_cat)
                 except (TypeError, ValueError):
-                    return jsonify({"error": f"Split #{idx + 1} has an invalid category."}), 400
+                    return jsonify(
+                        {"error": f"Split #{idx + 1} has an invalid category."}
+                    ), 400
                 if cat_id not in valid_category_ids:
-                    return jsonify({"error": f"Split #{idx + 1} references an unknown category."}), 400
+                    return jsonify(
+                        {"error": f"Split #{idx + 1} references an unknown category."}
+                    ), 400
             try:
                 amt = float(item.get("amount"))
             except (TypeError, ValueError):
-                return jsonify({"error": f"Split #{idx + 1} has an invalid amount."}), 400
+                return jsonify(
+                    {"error": f"Split #{idx + 1} has an invalid amount."}
+                ), 400
             if not math.isfinite(amt) or abs(amt) < 0.005:
-                return jsonify({"error": f"Split #{idx + 1} amount must be non-zero."}), 400
+                return jsonify(
+                    {"error": f"Split #{idx + 1} amount must be non-zero."}
+                ), 400
             note = str(item.get("note") or "").strip()
             parsed_splits.append((cat_id, round(amt, 2), note, idx))
 

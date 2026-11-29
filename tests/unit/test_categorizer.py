@@ -134,7 +134,12 @@ def test_matches_amount_between_any_and_invalid_conditions():
             "match_type": "ANY",
             "rules": [
                 {"field": "description", "operator": "contains", "value": "coffee"},
-                {"field": "amount", "operator": "between", "minimum": -10, "maximum": -1},
+                {
+                    "field": "amount",
+                    "operator": "between",
+                    "minimum": -10,
+                    "maximum": -1,
+                },
             ],
         },
         {"description": "Tea", "amount": -5.0},
@@ -144,7 +149,12 @@ def test_matches_amount_between_any_and_invalid_conditions():
             "match_type": "ANY",
             "rules": [
                 {"field": "description", "operator": "contains", "value": "coffee"},
-                {"field": "amount", "operator": "between", "minimum": -10, "maximum": -1},
+                {
+                    "field": "amount",
+                    "operator": "between",
+                    "minimum": -10,
+                    "maximum": -1,
+                },
             ],
         },
         {"description": "Tea", "amount": -50.0},
@@ -156,15 +166,32 @@ def test_matches_amount_between_any_and_invalid_conditions():
         {"description": "Tea"},
     )
     assert not _matches(
-        {"rules": [{"field": "amount", "operator": "between", "minimum": 10, "maximum": 5}]},
+        {
+            "rules": [
+                {"field": "amount", "operator": "between", "minimum": 10, "maximum": 5}
+            ]
+        },
         {"amount": 7},
     )
     assert not _matches(
-        {"rules": [{"field": "amount", "operator": "between", "minimum": "bad", "maximum": 5}]},
+        {
+            "rules": [
+                {
+                    "field": "amount",
+                    "operator": "between",
+                    "minimum": "bad",
+                    "maximum": 5,
+                }
+            ]
+        },
         {"amount": 3},
     )
     assert not _matches(
-        {"rules": [{"field": "amount", "operator": "between", "minimum": 1, "maximum": 5}]},
+        {
+            "rules": [
+                {"field": "amount", "operator": "between", "minimum": 1, "maximum": 5}
+            ]
+        },
         {"description": "no amount"},
     )
     assert not _matches(

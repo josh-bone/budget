@@ -133,7 +133,9 @@ def test_split_crud_validation_and_cascade(tmp_path, monkeypatch):
     )
     assert resp.status_code == 200
     conn = _connect(db_path)
-    conn.execute("DELETE FROM transactions WHERE account_id='acc1' AND transaction_id='tx1'")
+    conn.execute(
+        "DELETE FROM transactions WHERE account_id='acc1' AND transaction_id='tx1'"
+    )
     conn.commit()
     remaining = conn.execute("SELECT COUNT(*) FROM transaction_splits").fetchone()[0]
     conn.close()
@@ -164,7 +166,9 @@ def test_split_spend_filtering_and_trends(tmp_path, monkeypatch):
     assert spend["total"] == 90.0
 
     # Filtering /transactions by Clothes finds the split Target transaction
-    page_html = client.get(f"/transactions?category_id={clothes_id}").data.decode("utf-8")
+    page_html = client.get(f"/transactions?category_id={clothes_id}").data.decode(
+        "utf-8"
+    )
     assert "TARGET 000123" in page_html
     assert "Produce" in page_html
     assert "Socks" in page_html

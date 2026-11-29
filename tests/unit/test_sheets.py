@@ -216,7 +216,9 @@ def test_build_service_constructs_authorized_sheets_client(monkeypatch):
             return_value=fake_creds,
         ) as from_file,
         patch.object(sheets.httplib2, "Http", return_value=fake_http) as http_cls,
-        patch.object(sheets, "AuthorizedHttp", return_value=fake_authed_http) as auth_http,
+        patch.object(
+            sheets, "AuthorizedHttp", return_value=fake_authed_http
+        ) as auth_http,
         patch.object(sheets, "build", return_value=fake_resource) as build_fn,
     ):
         result = sheets.build_service("/path/key.json", timeout=30)

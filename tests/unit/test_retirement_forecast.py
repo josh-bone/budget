@@ -233,13 +233,18 @@ def test_balance_and_contribution_helpers_edge_cases(tmp_path, monkeypatch):
 
     # Missing amount column -> default balance
     df_no_amt = pd.DataFrame([{"Date": "2026-01-01", "Account": "401k"}])
-    assert get_total_retirement_savings_balance(balances_df=df_no_amt) == DEFAULT_INITIAL_BALANCE
+    assert (
+        get_total_retirement_savings_balance(balances_df=df_no_amt)
+        == DEFAULT_INITIAL_BALANCE
+    )
 
     # Unparseable amount coerced to 0.0, sqlite fallback when balances_df is None
     monkeypatch.setenv("BUDGET_DB_PATH", str(tmp_path / "empty.sqlite3"))
     assert get_total_retirement_savings_balance() == DEFAULT_INITIAL_BALANCE
 
-    df_bad_amt = pd.DataFrame([{"Date": "2026-01-01", "Account": "401k", "Amount": "bad"}])
+    df_bad_amt = pd.DataFrame(
+        [{"Date": "2026-01-01", "Account": "401k", "Amount": "bad"}]
+    )
     assert get_total_retirement_savings_balance(balances_df=df_bad_amt) == 0.0
 
     # Contribution resolution edge cases: non-mapping summary, non-list section, None value, no match
@@ -251,7 +256,10 @@ def test_balance_and_contribution_helpers_edge_cases(tmp_path, monkeypatch):
             {"label": "Groceries", "value": 400.0},
         ],
     }
-    assert get_current_retirement_savings_contributions(latest_budget=budget) == DEFAULT_MONTHLY_CONTRIBUTION
+    assert (
+        get_current_retirement_savings_contributions(latest_budget=budget)
+        == DEFAULT_MONTHLY_CONTRIBUTION
+    )
 
     # run_retirement_forecast with csv_path override
     csv_path = tmp_path / "hist.csv"
