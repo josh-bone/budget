@@ -670,8 +670,10 @@ def retirement_forecast_page():
             for account_id, name in accounts:
                 match_names = [name]
                 match_names.extend(
-                    row[0] for row in connection.execute(
-                        "SELECT alias FROM account_aliases WHERE account_key=?", (account_id,)
+                    row[0]
+                    for row in connection.execute(
+                        "SELECT alias FROM account_aliases WHERE account_key=?",
+                        (account_id,),
                     )
                 )
                 placeholders = ",".join("?" for _ in match_names)
@@ -684,7 +686,9 @@ def retirement_forecast_page():
         finally:
             connection.close()
         config = RetirementForecastConfig(
-            csv_path=str(Path(__file__).parent / "docs" / "example_returns_inflation.csv")
+            csv_path=str(
+                Path(__file__).parent / "docs" / "example_returns_inflation.csv"
+            )
         )
         result = run_retirement_forecast(
             config=config,
@@ -697,9 +701,18 @@ def retirement_forecast_page():
             indices.append(result.real_wealth.shape[1] - 1)
         chart = {
             "ages": [config.current_age + index // 12 for index in indices],
-            "p5": [float(value) for value in np.percentile(result.real_wealth[:, indices], 5, axis=0)],
-            "p50": [float(value) for value in np.percentile(result.real_wealth[:, indices], 50, axis=0)],
-            "p95": [float(value) for value in np.percentile(result.real_wealth[:, indices], 95, axis=0)],
+            "p5": [
+                float(value)
+                for value in np.percentile(result.real_wealth[:, indices], 5, axis=0)
+            ],
+            "p50": [
+                float(value)
+                for value in np.percentile(result.real_wealth[:, indices], 50, axis=0)
+            ],
+            "p95": [
+                float(value)
+                for value in np.percentile(result.real_wealth[:, indices], 95, axis=0)
+            ],
         }
     except ValueError:
         error = "Enter a valid non-negative monthly contribution."

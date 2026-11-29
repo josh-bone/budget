@@ -466,6 +466,7 @@ def _coerce_amount_series(series: pd.Series) -> pd.Series:
     Returns:
         A float-typed Series with unparseable values replaced by ``NaN``.
     """
+
     def coerce(value: Any) -> float:
         """Parse a single monetary value into a float, returning NaN on failure."""
         try:

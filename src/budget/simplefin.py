@@ -273,7 +273,9 @@ def get_transactions(
     try:
         today = date.today()
         end = as_date(end_date) if end_date is not None else today + timedelta(days=1)
-        start = as_date(start_date) if start_date is not None else end - timedelta(days=90)
+        start = (
+            as_date(start_date) if start_date is not None else end - timedelta(days=90)
+        )
         if start >= end:
             raise ValueError("invalid date window")
         parts = urlsplit(access_url)

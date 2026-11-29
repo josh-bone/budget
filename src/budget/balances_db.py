@@ -296,7 +296,9 @@ def insert_balance_snapshots(
         row_date = snapshot.get("Date", snapshot.get("date", default_date))
         if account is None or amount is None:
             raise ValueError("Each snapshot must include an account and amount")
-        rows.append((str(account), as_date(row_date).isoformat(), float(amount), source))
+        rows.append(
+            (str(account), as_date(row_date).isoformat(), float(amount), source)
+        )
 
     connection = _connect(db_path)
     try:
