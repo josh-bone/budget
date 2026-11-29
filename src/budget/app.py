@@ -23,8 +23,8 @@ without duplicating the full implementation.
 # the real Flask application defined at the repository root, we load it by file
 # location.
 
-from pathlib import Path
 import importlib.util
+from pathlib import Path
 
 # Resolve the path to the repository‑level ``app.py`` (two directories up).
 _root_app_path = Path(__file__).resolve().parents[2] / "app.py"
