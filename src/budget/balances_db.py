@@ -16,6 +16,16 @@ logger = logging.getLogger(__name__)
 
 
 def _database_path(db_path: str | os.PathLike[str] | None = None) -> str:
+    """Resolve the SQLite database file path.
+
+    Args:
+        db_path: Optional explicit path to the database file. If omitted,
+            uses ``BUDGET_DB_PATH`` or defaults to
+            ``$XDG_DATA_HOME/budget/balances.sqlite3``.
+
+    Returns:
+        The resolved database path as a string.
+    """
     if db_path is not None:
         return os.fspath(db_path)
     configured_path = os.environ.get("BUDGET_DB_PATH")
@@ -26,6 +36,21 @@ def _database_path(db_path: str | os.PathLike[str] | None = None) -> str:
 
 
 def _connect(db_path: str | os.PathLike[str] | None = None) -> sqlite3.Connection:
+    """Connects to the SQLite database.
+
+    Args:
+        db_path: Optional path to the SQLite database file. If not provided,
+            the default path is determined by checking the BUDGET_DB_PATH
+            environment variable, and if that's not set, using the XDG_DATA_HOME
+            directory structure.
+
+    Returns:
+        sqlite3.Connection: A connection to the SQLite database.
+
+    Raises:
+        sqlite3.OperationalError: If the database file cannot be accessed or
+            created.
+    """
     path = _database_path(db_path)
     if path != ":memory:":
         Path(path).expanduser().parent.mkdir(parents=True, exist_ok=True)
@@ -207,7 +232,16 @@ def _connect(db_path: str | os.PathLike[str] | None = None) -> sqlite3.Connectio
 def reserve_simplefin_request(
     *, limit: int = 24, db_path: str | os.PathLike[str] | None = None
 ) -> bool:
-    """Atomically reserve one SimpleFIN request for today, up to ``limit``."""
+    """Atomically reserve one SimpleFIN request for today, up to ``limit``.
+
+    Args:
+        limit: Maximum number of SimpleFIN requests allowed per day.
+        db_path: Optional path to the SQLite database file.
+
+    Returns:
+        True if a request slot was reserved, False if the daily limit has been
+        reached.
+    """
     today = date.today().isoformat()
     connection = _connect(db_path)
     try:
@@ -233,6 +267,14 @@ def reserve_simplefin_request(
 
 
 def _as_date(value: date | datetime | str) -> str:
+    """Normalize a date, datetime, or ISO date string to an ISO date string.
+
+    Args:
+        value: Date value to normalize.
+
+    Returns:
+        Date formatted as ``YYYY-MM-DD``.
+    """
     if isinstance(value, datetime):
         value = value.date()
     if isinstance(value, date):
@@ -247,11 +289,20 @@ def insert_balance_snapshots(
     source: str = "manual",
     db_path: str | os.PathLike[str] | None = None,
 ) -> None:
-    """Insert or replace snapshots for a date.
+    """Insert or replace balance snapshots for a date.
 
     Each item must contain ``Account`` or ``name`` and ``Amount`` or ``balance``.
     If a record includes ``Date`` or ``date``, it takes precedence over the
     shared ``snapshot_date`` (which defaults to today).
+
+    Args:
+        snapshots: Iterable of mapping objects representing balance snapshots.
+        snapshot_date: Default date for snapshots that omit a date field.
+        source: Origin label stored with each snapshot (e.g. ``"manual"``).
+        db_path: Optional path to the SQLite database file.
+
+    Raises:
+        ValueError: If any snapshot is missing an account or amount.
     """
     default_date = _as_date(snapshot_date or date.today())
     rows = []
@@ -284,8 +335,17 @@ def import_balance_history(
 ) -> tuple[int, int]:
     """Import sheet history, skipping incomplete or invalid rows.
 
-    Returns the number of valid rows written and the number skipped. Repeated
-    account/date pairs are processed in sheet order, so the final row wins.
+    Repeated account/date pairs are processed in sheet order, so the final row
+    wins.
+
+    Args:
+        balances: DataFrame containing ``Date``, ``Account``, and ``Amount``
+            columns.
+        db_path: Optional path to the SQLite database file.
+
+    Returns:
+        A tuple ``(written, skipped)`` with the number of valid rows written and
+        the number of incomplete or invalid rows skipped.
     """
     rows = []
     skipped = 0
@@ -342,7 +402,18 @@ def import_balance_history(
 def get_balance_history(
     *, db_path: str | os.PathLike[str] | None = None
 ) -> pd.DataFrame:
-    """Return history under canonical account names when a name or alias matches."""
+    """Return balance history under canonical account names.
+
+    Account names are normalized using the ``accounts`` and ``account_aliases``
+    tables when a name or alias matches.
+
+    Args:
+        db_path: Optional path to the SQLite database file.
+
+    Returns:
+        DataFrame with columns ``Date``, ``Account``, ``Amount``, and
+        ``Source``.
+    """
     connection = _connect(db_path)
     try:
         rows = connection.execute(
@@ -372,7 +443,21 @@ def insert_simplefin_transactions(
     *,
     db_path: str | os.PathLike[str] | None = None,
 ) -> int:
-    """Upsert mapped SimpleFIN accounts and their transactions; return rows written."""
+    """Upsert mapped SimpleFIN accounts and their transactions.
+
+    Args:
+        accounts: Iterable of SimpleFIN account mappings containing ``id``,
+            ``name``, optional ``owner``, and ``transactions``.
+        db_path: Optional path to the SQLite database file.
+
+    Returns:
+        The number of transaction rows written.
+
+    Raises:
+        ValueError: If an account is missing ``id`` or ``name``, or if a
+            transaction is missing ``id``, ``posted``, ``amount``, or
+            ``description``.
+    """
     account_rows = []
     owner_rows = []
     transaction_rows = []
@@ -459,7 +544,16 @@ def insert_simplefin_transactions(
 
 
 def get_transactions(*, db_path: str | os.PathLike[str] | None = None) -> pd.DataFrame:
-    """Return saved transactions with their mapped account names."""
+    """Return saved transactions with their mapped account names.
+
+    Args:
+        db_path: Optional path to the SQLite database file.
+
+    Returns:
+        DataFrame with columns ``Date``, ``Account``, ``Amount``,
+        ``Description``, ``Pending``, ``Transaction ID``, ``Transacted At``,
+        and ``Category``.
+    """
     connection = _connect(db_path)
     try:
         rows = connection.execute(

@@ -1,9 +1,8 @@
-"""
-analyze.py — Budget data assembly.
+"""Budget data assembly.
 
-build_sections  — generic: turns cell values + config into labeled row dicts.
-build_summary   — domain: assembles summary fields from config-declared mappings.
-build_budget    — composes both into the final budget dict.
+build_sections: Generic pass turning cell values and config into labeled row dicts.
+build_summary: Domain pass assembling summary fields from config-declared mappings.
+build_budget: Composes both into the final budget dict.
 """
 
 import logging
@@ -19,11 +18,17 @@ def build_sections(
     cells_config: dict[str, dict[str, str]],
     cell_values: dict[str, float | None],
 ) -> dict[str, list[dict]]:
-    """
-    Generic pass: convert cells_config + cell_values into labeled row dicts.
+    """Convert cells_config and cell_values into labeled row dicts.
 
-    Returns a dict of section_name -> list of {label, cell, value} rows.
     Has no knowledge of what any label means.
+
+    Args:
+        cells_config: Mapping of section names to {label: cell_ref} dicts.
+        cell_values: Mapping of cell references to their numeric values or None.
+
+    Returns:
+        A dict mapping each section name to a list of {label, cell, value} row
+        dicts.
     """
     result: dict[str, list[dict]] = {}
     for section_name, labels in cells_config.items():
@@ -41,6 +46,15 @@ def build_sections(
 
 
 def pivot_on_account(df: pd.DataFrame) -> pd.DataFrame:
+    """Pivot account balance records into a forward-filled time series.
+
+    Args:
+        df: DataFrame containing ``Date``, ``Account``, and ``Amount`` columns.
+
+    Returns:
+        A DataFrame indexed by ``Date`` with one column per ``Account``,
+        forward-filled across missing dates.
+    """
     df = df.copy()
     df["Date"] = pd.to_datetime(df["Date"])
 
@@ -57,21 +71,29 @@ def build_summary(
     sections: dict[str, list[dict]],
     summary_config: dict[str, dict[str, str]],
 ) -> dict[str, float | None]:
-    """
-    Domain pass: assemble summary fields from config-declared mappings.
+    """Assemble summary fields from config-declared mappings.
 
-    summary_config shape (from config.toml [summary] table):
+    ``summary_config`` shape (from ``config.toml`` ``[summary]`` table)::
+
         [summary]
         net_income     = { section = "income",   label = "net_income" }
         total_expenses = { section = "expenses",  label = "total_expenses" }
         disposable     = { derived = "net_income - total_expenses" }
 
     Supports:
-      - { section, label }  — look up a value from a named section row
-      - { derived }         — a simple "A - B" or "A + B" expression over
-                              other resolved summary fields (evaluated in
-                              declaration order, so list dependents after
-                              their inputs)
+        - ``{ section, label }``: look up a value from a named section row.
+        - ``{ derived }``: a simple ``A - B`` or ``A + B`` expression over other
+          resolved summary fields (evaluated in declaration order, so list
+          dependents after their inputs).
+
+    Args:
+        sections: Sectioned row dicts produced by :func:`build_sections`.
+        summary_config: Mapping of summary field names to lookup or derived
+            definitions.
+
+    Returns:
+        A dict of resolved summary field names to numeric values, omitting any
+        fields that resolved to None.
     """
     # Build a flat label->value index across all sections for quick lookup
     label_index: dict[tuple[str, str], float | None] = {}
@@ -102,9 +124,15 @@ def _evaluate_derived(
     expression: str,
     resolved: dict[str, float | None],
 ) -> float | None:
-    """
-    Evaluate a simple two-operand arithmetic expression like "a - b" or "a + b".
-    Returns None if any operand is None or the expression can't be parsed.
+    """Evaluate a simple two-operand arithmetic expression.
+
+    Args:
+        expression: Arithmetic expression such as ``"a - b"`` or ``"a + b"``.
+        resolved: Mapping of already-resolved summary field names to values.
+
+    Returns:
+        The evaluated float result, or None if any operand is None, division by
+        zero occurs, or the expression cannot be parsed.
     """
     expression = expression.strip()
     match: re.Match[str] | None = re.fullmatch(
@@ -139,10 +167,16 @@ def build_budget(
     cell_values: dict[str, float | None],
     summary_config: dict[str, Any] | None = None,
 ) -> dict:
-    """
-    Compose sections and summary into the final budget dict.
+    """Compose sections and summary into the final budget dict.
 
-    summary_config is optional — if absent, summary is an empty dict.
+    Args:
+        cells_config: Mapping of section names to {label: cell_ref} dicts.
+        cell_values: Mapping of cell references to their numeric values or None.
+        summary_config: Optional mapping of summary field names to lookup or
+            derived definitions. If absent, ``summary`` is an empty dict.
+
+    Returns:
+        A dict containing all section entries plus a ``"summary"`` key.
     """
     sections: dict[str, list[dict]] = build_sections(cells_config, cell_values)
     summary: dict[str, float | None] = (
