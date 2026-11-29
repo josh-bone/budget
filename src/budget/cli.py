@@ -27,7 +27,7 @@ from budget.utils import sort_key
 logger = logging.getLogger(__name__)
 
 
-def main():
+def build_args():
     parser = argparse.ArgumentParser(
         description="Fetch budget data from Google Sheets or run the retirement forecast."
     )
@@ -114,45 +114,171 @@ def main():
         default="INFO",
         help="Set the logging level (e.g. DEBUG, INFO, WARNING)",
     )
-    args = parser.parse_args()
+    return parser.parse_args()
+
+
+def handle_claim(setup_token) -> None:
+    access_url = claim_setup_token(setup_token)
+    print("SimpleFIN access URL (store it securely as SIMPLEFIN_ACCESS_URL):")
+    print(access_url)
+    print("For example, add it to your private environment configuration.")
+    return
+
+
+def handle_simplefin_cmd(args) -> None:
+    accounts = get_accounts(include_unmapped=bool(getattr(args, "list_raw_ids", False)))
+    if args.command == "snapshot":
+        # A daily fetch is a snapshot of what SimpleFIN returned today.
+        # Its per-account ``date`` is the institution's balance as-of date,
+        # which can remain unchanged across many fetches and would cause
+        # each run to overwrite the previous snapshot.
+        snapshots = [
+            {"name": account["name"], "balance": account["balance"]}
+            for account in accounts
+        ]
+        insert_balance_snapshots(snapshots, source="simplefin")
+        print(f"Saved balance snapshot for {len(accounts)} account(s).")
+        return
+    if not accounts:
+        print("No mapped SimpleFIN accounts found.")
+        return
+    if getattr(args, "list_raw_ids", False):
+        for account in accounts:
+            print(f"{account['id']}\t{account['name']}")
+        return
+    print(f"{'Account':<36} {'Balance':>14}")
+    for account in accounts:
+        print(f"{account['name']:<36} ${float(account['balance']):>13,.2f}")
+    return
+
+
+def handle_balance_import(key_file, spreadsheet_id) -> None:
+    logger.info("Fetching balance history from Google Sheets...")
+    service: Resource = build_service(key_file)
+    balances = get_balances_df(service, spreadsheet_id)
+    imported, skipped = import_balance_history(balances)
+    logger.info("Balance import complete: %d imported, %d skipped.", imported, skipped)
+
+
+def handle_retirement_forecast(
+    args, spreadsheet_id, key_file, sheet_pattern, cells_config, summary_config
+) -> None:
+    forecast_config = RetirementForecastConfig()
+    if args.csv_path:
+        forecast_config = replace(forecast_config, csv_path=args.csv_path)
+
+    service: Resource = build_service(key_file)
+    sheet_names: list[str] = list_sheet_names(
+        service, spreadsheet_id, pattern=sheet_pattern
+    )
+    sheet_names.sort(key=sort_key)
+    latest_sheet = sheet_names[-1] if sheet_names else None
+    latest_budget = None
+    if latest_sheet and cells_config:
+        all_refs = list(
+            dict.fromkeys(
+                ref for labels in cells_config.values() for ref in labels.values()
+            )
+        )
+        if all_refs:
+            logger.info(f"Fetching latest budget sheet '{latest_sheet}'...")
+            cell_values = fetch_cells(service, spreadsheet_id, latest_sheet, all_refs)
+            latest_budget: dict = build_budget(
+                cells_config, cell_values, summary_config
+            )
+
+    account_patterns = (
+        tuple(s.strip() for s in args.account_patterns.split(",") if s.strip())
+        if args.account_patterns
+        else None
+    )
+    contribution_patterns = (
+        tuple(s.strip() for s in args.contribution_patterns.split(",") if s.strip())
+        if args.contribution_patterns
+        else None
+    )
+    contribution_fields = (
+        tuple(s.strip() for s in args.contribution_fields.split(",") if s.strip())
+        if args.contribution_fields
+        else None
+    )
+    summary_keys = (
+        tuple(s.strip() for s in args.summary_keys.split(",") if s.strip())
+        if args.summary_keys
+        else None
+    )
+
+    result: RetirementForecastResult = run_retirement_forecast(
+        config=forecast_config,
+        initial_balance=args.initial_balance
+        if args.initial_balance is not None
+        else None,
+        monthly_contribution=args.monthly_contribution
+        if args.monthly_contribution is not None
+        else None,
+        latest_budget=latest_budget,
+        account_patterns=account_patterns,
+        contribution_patterns=contribution_patterns,
+        contribution_fields=contribution_fields,
+        summary_keys=summary_keys,
+    )
+
+    print("\nRETIREMENT FORECAST")
+    print(f"Initial balance: ${result.initial_balance:,.2f}")
+    print(f"Monthly contribution: ${result.monthly_contribution:,.2f}")
+    print(
+        f"P(real terminal wealth >= ${result.config.target_real_balance:,.0f}) = "
+        f"{result.probability_of_reaching_target:.1%}"
+    )
+    print(result.summary.to_string())
+
+
+def handle_sheet(
+    cells_config, key_file, spreadsheet_id, sheet_pattern, summary_config
+) -> None:
+    if not cells_config:
+        raise ConfigError("Error: no [cells.*] sections found in config.toml")
+
+    all_refs = list(
+        dict.fromkeys(
+            ref for labels in cells_config.values() for ref in labels.values()
+        )
+    )
+
+    if not all_refs:
+        raise ConfigError("Error: no cell references defined in config.toml")
+
+    logger.info("Connecting to Google Sheets...")
+    service: Resource = build_service(key_file)
+
+    for sheet in list_sheet_names(service, spreadsheet_id, pattern=sheet_pattern):
+        logger.info(f"Fetching {len(all_refs)} cell(s) from sheet '{sheet}'...")
+        cell_values: dict[str, float | None] = fetch_cells(
+            service, spreadsheet_id, sheet, all_refs
+        )
+        budget: dict = build_budget(cells_config, cell_values, summary_config)
+
+        print(f"\n{'═' * 45}")
+        print(f"  {sheet}")
+        print(f"{'═' * 45}")
+
+        for section_name, rows in budget.items():
+            print_section(section_name, rows)
+
+
+def main():
+    args = build_args()
 
     logging.basicConfig(level=getattr(logging, args.log_level.upper()))
 
     load_dotenv()
 
     if args.command == "simplefin-claim":
-        access_url = claim_setup_token(args.setup_token)
-        print("SimpleFIN access URL (store it securely as SIMPLEFIN_ACCESS_URL):")
-        print(access_url)
-        print("For example, add it to your private environment configuration.")
+        handle_claim(args.setup_token)
         return
 
     if args.command in ("simplefin", "snapshot"):
-        accounts = get_accounts(
-            include_unmapped=bool(getattr(args, "list_raw_ids", False))
-        )
-        if args.command == "snapshot":
-            # A daily fetch is a snapshot of what SimpleFIN returned today.
-            # Its per-account ``date`` is the institution's balance as-of date,
-            # which can remain unchanged across many fetches and would cause
-            # each run to overwrite the previous snapshot.
-            snapshots = [
-                {"name": account["name"], "balance": account["balance"]}
-                for account in accounts
-            ]
-            insert_balance_snapshots(snapshots, source="simplefin")
-            print(f"Saved balance snapshot for {len(accounts)} account(s).")
-            return
-        if not accounts:
-            print("No mapped SimpleFIN accounts found.")
-            return
-        if getattr(args, "list_raw_ids", False):
-            for account in accounts:
-                print(f"{account['id']}\t{account['name']}")
-            return
-        print(f"{'Account':<36} {'Balance':>14}")
-        for account in accounts:
-            print(f"{account['name']:<36} ${float(account['balance']):>13,.2f}")
+        handle_simplefin_cmd(args)
         return
 
     if args.command == "transactions":
@@ -167,13 +293,7 @@ def main():
     spreadsheet_id: str = get_env("SPREADSHEET_ID")
 
     if args.command == "import-balances":
-        logger.info("Fetching balance history from Google Sheets...")
-        service: Resource = build_service(key_file)
-        balances = get_balances_df(service, spreadsheet_id)
-        imported, skipped = import_balance_history(balances)
-        logger.info(
-            "Balance import complete: %d imported, %d skipped.", imported, skipped
-        )
+        handle_balance_import(key_file, spreadsheet_id)
         return
 
     config: dict[str, Any] = load_toml()
@@ -182,107 +302,15 @@ def main():
     sheet_pattern = config.get("spreadsheet", {}).get("sheet_pattern")
 
     if args.command in (None, "sheets"):
-        if not cells_config:
-            raise ConfigError("Error: no [cells.*] sections found in config.toml")
-
-        all_refs = list(
-            dict.fromkeys(
-                ref for labels in cells_config.values() for ref in labels.values()
-            )
+        handle_sheet(
+            cells_config, key_file, spreadsheet_id, sheet_pattern, summary_config
         )
-
-        if not all_refs:
-            raise ConfigError("Error: no cell references defined in config.toml")
-
-        logger.info("Connecting to Google Sheets...")
-        service: Resource = build_service(key_file)
-
-        for sheet in list_sheet_names(service, spreadsheet_id, pattern=sheet_pattern):
-            logger.info(f"Fetching {len(all_refs)} cell(s) from sheet '{sheet}'...")
-            cell_values: dict[str, float | None] = fetch_cells(
-                service, spreadsheet_id, sheet, all_refs
-            )
-            budget: dict = build_budget(cells_config, cell_values, summary_config)
-
-            print(f"\n{'═' * 45}")
-            print(f"  {sheet}")
-            print(f"{'═' * 45}")
-
-            for section_name, rows in budget.items():
-                print_section(section_name, rows)
         return
 
     if args.command == "retirement-forecast":
-        forecast_config = RetirementForecastConfig()
-        if args.csv_path:
-            forecast_config = replace(forecast_config, csv_path=args.csv_path)
-
-        service: Resource = build_service(key_file)
-        sheet_names: list[str] = list_sheet_names(
-            service, spreadsheet_id, pattern=sheet_pattern
+        handle_retirement_forecast(
+            args, spreadsheet_id, key_file, sheet_pattern, cells_config, summary_config
         )
-        sheet_names.sort(key=sort_key)
-        latest_sheet = sheet_names[-1] if sheet_names else None
-        latest_budget = None
-        if latest_sheet and cells_config:
-            all_refs = list(
-                dict.fromkeys(
-                    ref for labels in cells_config.values() for ref in labels.values()
-                )
-            )
-            if all_refs:
-                logger.info(f"Fetching latest budget sheet '{latest_sheet}'...")
-                cell_values = fetch_cells(
-                    service, spreadsheet_id, latest_sheet, all_refs
-                )
-                latest_budget: dict = build_budget(
-                    cells_config, cell_values, summary_config
-                )
-
-        account_patterns = (
-            tuple(s.strip() for s in args.account_patterns.split(",") if s.strip())
-            if args.account_patterns
-            else None
-        )
-        contribution_patterns = (
-            tuple(s.strip() for s in args.contribution_patterns.split(",") if s.strip())
-            if args.contribution_patterns
-            else None
-        )
-        contribution_fields = (
-            tuple(s.strip() for s in args.contribution_fields.split(",") if s.strip())
-            if args.contribution_fields
-            else None
-        )
-        summary_keys = (
-            tuple(s.strip() for s in args.summary_keys.split(",") if s.strip())
-            if args.summary_keys
-            else None
-        )
-
-        result: RetirementForecastResult = run_retirement_forecast(
-            config=forecast_config,
-            initial_balance=args.initial_balance
-            if args.initial_balance is not None
-            else None,
-            monthly_contribution=args.monthly_contribution
-            if args.monthly_contribution is not None
-            else None,
-            latest_budget=latest_budget,
-            account_patterns=account_patterns,
-            contribution_patterns=contribution_patterns,
-            contribution_fields=contribution_fields,
-            summary_keys=summary_keys,
-        )
-
-        print("\nRETIREMENT FORECAST")
-        print(f"Initial balance: ${result.initial_balance:,.2f}")
-        print(f"Monthly contribution: ${result.monthly_contribution:,.2f}")
-        print(
-            f"P(real terminal wealth >= ${result.config.target_real_balance:,.0f}) = "
-            f"{result.probability_of_reaching_target:.1%}"
-        )
-        print(result.summary.to_string())
         return
 
     raise ConfigError(f"Unknown command: {args.command}")
