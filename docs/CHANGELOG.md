@@ -9,6 +9,12 @@
 - A shared Report a Problem form with a reviewable diagnostic report, local server storage, report
   IDs, and owner review pages.
 - Associated server error pages with reportable exception messages and stack traces.
+- Refund handling
+
+### Development
+
+- Moved to `djlint` for frontend linting
+- Pushing cancels any CI runs which are still in progress
 
 ## v0.2.0
 
