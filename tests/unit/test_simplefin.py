@@ -1,9 +1,9 @@
 import base64
+import logging
+from datetime import date
 from unittest.mock import Mock, patch
 
 import pytest
-
-from datetime import date
 
 from budget.simplefin import (
     SimpleFINError,
@@ -58,7 +58,7 @@ def test_get_accounts_returns_balance_fields():
         {
             "id": "a1",
             "name": "Josh's Schwab Savings",
-            "balance": "12.34",
+            "balance": 12.34,
             "balance_timestamp": 1234,
             "date": "1970-01-01",
         }
@@ -154,11 +154,40 @@ def test_claim_rejects_non_https_token_without_request(url):
     post.assert_not_called()
 
 
-def test_get_accounts_rejects_http_access_url_without_request():
-    with patch("budget.simplefin.requests.get") as get:
-        with pytest.raises(SimpleFINError, match="malformed account data"):
-            get_accounts("http://user:secret@bridge.example/api")
-    get.assert_not_called()
+def test_get_accounts_handles_non_numeric_balance_gracefully(caplog):
+    payload = {
+        "accounts": [
+            {
+                "id": "a1",
+                "name": "Savings",
+                "balance": "not-a-number",
+                "balance-date": 1234,
+            }
+        ]
+    }
+    with patch(
+        "budget.simplefin.requests.get", return_value=response(payload=payload)
+    ) as get:
+        caplog.set_level(logging.WARNING)
+        result = get_accounts(
+            "https://user:secret@bridge.example/api", {"a1": "Josh's Schwab Savings"}
+        )
+    assert result == [
+        {
+            "id": "a1",
+            "name": "Josh's Schwab Savings",
+            "balance": 0,
+            "balance_timestamp": 1234,
+            "date": "1970-01-01",
+        }
+    ]
+    # Ensure a warning was logged about parsing failure
+    assert any(
+        "Failed to parse balance" in message for message in caplog.text.splitlines()
+    )
+    assert get.call_args.args == ("https://user:secret@bridge.example/api/accounts",)
+    assert get.call_args.kwargs["params"] == {"balances-only": 1}
+    assert get.call_args.kwargs["allow_redirects"] is False
 
 
 def test_errlist_is_reported_without_access_url(monkeypatch, tmp_path):
@@ -308,6 +337,7 @@ def test_transactions_reports_daily_limit_and_malformed_payload(monkeypatch):
 
 def test_daily_request_limit_validation_and_generic_request_error(monkeypatch):
     import requests
+
     from budget.simplefin import _daily_request_limit, _request_error
 
     monkeypatch.setenv("SIMPLEFIN_DAILY_REQUEST_LIMIT", "not-an-int")

@@ -22,7 +22,7 @@ import requests
 from budget.balances_db import reserve_simplefin_request
 from budget.config import get_env, load_toml
 from budget.exceptions import SimpleFINError
-from budget.utils import as_date
+from budget.utils import as_date, parse_money
 
 _FETCH_TIMEOUT = int(os.environ.get("BUDGET_FETCH_TIMEOUT", 15))
 _DEFAULT_DAILY_REQUEST_LIMIT = 24
@@ -209,11 +209,17 @@ def get_accounts(
                     account_id,
                     balance_date,
                 )
+            # Parse the balance safely for all accounts
+            try:
+                parsed_balance = parse_money(account.get("balance"))
+            except Exception as e:
+                logger.warning("Failed to parse balance for account %s: %s", account_id, e)
+                parsed_balance = None
             normalized.append(
                 {
                     "id": account_id,
                     "name": display_name or account.get("name") or account_id,
-                    "balance": account["balance"],
+                    "balance": parsed_balance if parsed_balance is not None else 0,
                     "balance_timestamp": account.get("balance-date"),
                     "date": balance_date,
                 }
