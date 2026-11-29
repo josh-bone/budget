@@ -22,6 +22,7 @@ from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
 from pathlib import Path
+from typing import Any, Callable
 
 from dotenv import load_dotenv
 from flask import (
@@ -34,6 +35,7 @@ from flask import (
     request,
     url_for,
 )
+from googleapiclient.discovery import Resource
 from werkzeug.exceptions import HTTPException
 
 from budget.analyze import build_budget
@@ -179,9 +181,9 @@ def load_all_months() -> MonthLoadResult:
 
 def _load_all_months_uncached(budget_cache) -> MonthLoadResult:
 
-    key_file = get_env("GOOGLE_SERVICE_ACCOUNT_KEY")
-    spreadsheet_id = get_env("SPREADSHEET_ID")
-    config = load_toml()
+    key_file: str = get_env("GOOGLE_SERVICE_ACCOUNT_KEY")
+    spreadsheet_id: str = get_env("SPREADSHEET_ID")
+    config: dict[str, Any] = load_toml()
 
     pattern = config.get("spreadsheet", {}).get("sheet_pattern")
     cells_config = config.get("cells", {})
@@ -196,7 +198,7 @@ def _load_all_months_uncached(budget_cache) -> MonthLoadResult:
         )
     )
 
-    service = build_service(key_file)
+    service: Resource = build_service(key_file)
     sheet_names = list_sheet_names(service, spreadsheet_id, pattern=pattern)
     sheet_names.sort(key=sort_key)
 
@@ -255,7 +257,7 @@ def _load_all_months_uncached(budget_cache) -> MonthLoadResult:
                 try:
                     sheet_name, budget = future.result()
                     result[sheet_name] = budget
-                    log_fn = logger.warning if elapsed > 5 else logger.info
+                    log_fn: Callable = logger.warning if elapsed > 5 else logger.info
                     log_fn("Fetched sheet '%s' in %.2fs", sheet, elapsed)
                 except Exception as e:
                     failures[sheet] = "Fetch failed"
