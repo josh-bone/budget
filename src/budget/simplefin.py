@@ -213,7 +213,9 @@ def get_accounts(
             try:
                 parsed_balance = parse_money(account.get("balance"))
             except Exception as e:
-                logger.warning("Failed to parse balance for account %s: %s", account_id, e)
+                logger.warning(
+                    "Failed to parse balance for account %s: %s", account_id, e
+                )
                 parsed_balance = None
             normalized.append(
                 {
