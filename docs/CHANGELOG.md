@@ -1,5 +1,15 @@
 # CHANGELOG
 
+## Unreleased
+
+### Added
+
+- Retirement Forecast page
+- Optional `account_type` field in the `accounts` table
+- A shared Report a Problem form with a reviewable diagnostic report, local server storage, report
+  IDs, and owner review pages.
+- Associated server error pages with reportable exception messages and stack traces.
+
 ## v0.2.0
 
 ### Added
@@ -8,11 +18,15 @@
 - Attention-needed page for reviewing accounts and transactions that need follow-up.
 - Shared navigation across dashboard pages.
 - Rules can match transaction amounts, including amount-based rule creation from transactions.
-- Automatic chunking for large SimpleFIN transaction queries, with a configurable daily request limit.
+- Automatic chunking for large SimpleFIN transaction queries, with a configurable daily request
+  limit.
 - Optional staging-instance banner.
-- On-demand transfer pair suggestions across accounts, using a 10-day window and preserving every ambiguous candidate.
+- On-demand transfer pair suggestions across accounts, using a 10-day window and preserving every
+  ambiguous candidate.
 - Transfer review page with pair approval, persistent rejection, and unmark actions.
-- Transfer categories that can be hidden from transactions and excluded from spend and income summaries, with transfer status inherited by subcategories. Existing `Transfer` and `Transfers` categories are flagged during migration.
+- Transfer categories that can be hidden from transactions and excluded from spend and income
+  summaries, with transfer status inherited by subcategories. Existing `Transfer` and `Transfers`
+  categories are flagged during migration.
 - Nested categories and category selection improvements.
 - Hover over a spend chart category to see its name.
 
@@ -31,13 +45,6 @@
 - Aligned shared navigation across pages and reduced layout jitter.
 - Every balance snapshot was overwriting the last one.
 - Removed the nonfunctional Refresh button from the balances page.
-
-## Unreleased
-
-### Added
-
-- Added a shared Report a Problem form with a reviewable diagnostic report, local server storage, report IDs, and owner review pages.
-- Associated server error pages with reportable exception messages and stack traces.
 
 ## v0.1.0
 
