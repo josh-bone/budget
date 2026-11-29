@@ -17,7 +17,7 @@ def setup_accounts(db_path):
                 ("1", "Checking", "checking"),
                 ("2", "Credit Card", "credit"),
                 ("3", "Savings", "savings"),
-                ("4", "Untyped", NULL),
+                ("4", "Untyped", None),
             ],
         )
         conn.commit()

@@ -1,7 +1,7 @@
 import argparse
 import logging
 from dataclasses import replace
-from typing import Any
+from typing import Any, Callable
 
 import pandas as pd
 from dotenv import load_dotenv
@@ -321,46 +321,60 @@ def main():
 
     load_dotenv()
 
-    if args.command == "simplefin-claim":
-        claim_simplefin_token(args.setup_token)
-        return
-
-    if args.command in ("simplefin", "snapshot"):
-        process_simplefin_cli(args)
-        return
-
-    if args.command == "transactions":
-        accounts: pd.DataFrame = get_transactions(
-            start_date=args.start_date, end_date=args.end_date
-        )
-        count: int = insert_simplefin_transactions(accounts)
-        print(f"Saved {count} transaction(s) across {len(accounts)} mapped account(s).")
-        return
-
+    # ----- Load shared resources -------------------------------------------------
     key_file: str = get_env("GOOGLE_SERVICE_ACCOUNT_KEY")
     spreadsheet_id: str = get_env("SPREADSHEET_ID")
-
-    if args.command == "import-balances":
-        import_balance_history_cli(key_file, spreadsheet_id)
-        return
-
     config: dict[str, Any] = load_toml()
     cells_config = config.get("cells", {})
     summary_config = config.get("summary", {})
     sheet_pattern = config.get("spreadsheet", {}).get("sheet_pattern")
 
-    if args.command in (None, "sheets"):
+    # ----- Define command handlers ------------------------------------------------
+    def handle_simplefin_claim() -> None:
+        claim_simplefin_token(args.setup_token)
+
+    def handle_simplefin_and_snapshot() -> None:
+        process_simplefin_cli(args)
+
+    def handle_transactions() -> None:
+        accounts: pd.DataFrame = get_transactions(
+            start_date=args.start_date, end_date=args.end_date
+        )
+        count: int = insert_simplefin_transactions(accounts)
+        print(f"Saved {count} transaction(s) across {len(accounts)} mapped account(s).")
+
+    def handle_import_balances() -> None:
+        import_balance_history_cli(key_file, spreadsheet_id)
+
+    def handle_sheets() -> None:
         handle_sheet(
             cells_config, key_file, spreadsheet_id, sheet_pattern, summary_config
         )
-        return
 
-    if args.command == "retirement-forecast":
+    def handle_retirement_forecast() -> None:
         run_retirement_forecast_cli(
             args, spreadsheet_id, key_file, sheet_pattern, cells_config, summary_config
         )
+
+    # ----- Map commands to their handlers ----------------------------------------
+    handlers: dict[str | None, Callable[[], None]] = {
+        "simplefin-claim": handle_simplefin_claim,
+        "simplefin": handle_simplefin_and_snapshot,
+        "snapshot": handle_simplefin_and_snapshot,
+        "transactions": handle_transactions,
+        "import-balances": handle_import_balances,
+        "sheets": handle_sheets,
+        "retirement-forecast": handle_retirement_forecast,
+        None: handle_sheets,
+    }
+
+    # Execute the appropriate handler
+    handler = handlers.get(args.command)
+    if handler:
+        handler()
         return
 
+    # If we reach here, the command is unknown
     raise ConfigError(f"Unknown command: {args.command}")
 
 
