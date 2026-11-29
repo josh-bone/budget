@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}Retirement Forecast{% endblock %}
+{% block content %}
+  <main class="wrap page-balances">
+    <header><p class="eyebrow">Planning</p><h1>Retirement Forecast</h1>
+      <p>Forecast uses the latest balances for brokerage, 401k, Roth IRA, and HSA accounts, plus the bundled illustrative returns series.</p>
+    </header>
+    <form method="get" action="{{ url_for('retirement_forecast_page') }}" class="source-filter">
+      <label for="monthly-contribution">Monthly contribution</label>
+      <input id="monthly-contribution" name="monthly_contribution" type="number" min="0" step="0.01" value="{{ monthly_contribution }}">
+      <button type="submit">Update forecast</button>
+    </form>
+    {% if error %}<div class="error-box">{{ error }}</div>{% endif %}
+    {% if result %}
+      <div class="stats">
+        <div class="stat"><span class="stat-label">Starting balance</span><span class="stat-value">${{ "{:,.0f}".format(result.initial_balance) }}</span></div>
+        <div class="stat"><span class="stat-label">Monthly contribution</span><span class="stat-value">${{ "{:,.0f}".format(result.monthly_contribution) }}</span></div>
+        <div class="stat"><span class="stat-label">Chance of reaching target at age {{ result.config.retirement_age }}</span><span class="stat-value">{{ "%.1f%%"|format(result.probability_of_reaching_target * 100) }}</span></div>
+      </div>
+      <div class="section-head">Projected real balance by age<div class="section-rule"></div></div>
+      <div class="chart-wrap"><canvas id="retirement-chart" data-chart='{{ chart|tojson }}' role="img" aria-label="Retirement balance forecast range"></canvas></div>
+      <p class="muted">Gray lines: 5th and 95th percentiles. Blue line: median. Values are in today’s dollars.</p>
+      <script defer src="{{ url_for('static', filename='js/retirement.js') }}"></script>
+    {% endif %}
+  </main>
+{% endblock %}

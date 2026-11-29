@@ -12,6 +12,7 @@ Run:
 
 import json
 import logging
+import math
 import os
 import secrets
 import sqlite3
@@ -23,6 +24,8 @@ from dataclasses import dataclass
 from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
+
+import numpy as np
 
 from dotenv import load_dotenv
 from flask import (
@@ -44,6 +47,10 @@ from budget.cache import BudgetCache
 from budget.categorizer import categorize_transaction, recategorize_all
 from budget.config import ConfigError, get_env, load_toml
 from budget.refunds import REFUND_MATCH_WINDOW_DAYS, suggest_refund_pairs
+from budget.retirement_forecast import (
+    RetirementForecastConfig,
+    run_retirement_forecast,
+)
 from budget.sheets import build_service, fetch_cells, list_sheet_names
 from budget.transfers import suggest_transfer_pairs, transfer_pair_key
 from budget.utils import sort_key
@@ -60,6 +67,8 @@ app.config["BUDGET_STAGING"] = os.environ.get("BUDGET_STAGING", "").strip().lowe
 }
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
+ACCOUNT_TYPES = ("checking", "savings", "brokerage", "401k", "roth_ira", "hsa")
+RETIREMENT_ACCOUNT_TYPES = ("brokerage", "401k", "roth_ira", "hsa")
 _server_errors = {}
 _server_errors_lock = __import__("threading").Lock()
 
@@ -568,7 +577,7 @@ def accounts():
     connection = _connect()
     try:
         rows = connection.execute(
-            """SELECT a.id, a.name, ao.owner FROM accounts a
+            """SELECT a.id, a.name, ao.owner, a.account_type FROM accounts a
                LEFT JOIN account_owners ao ON ao.account_id=a.id
                WHERE a.closed_date IS NULL ORDER BY a.name COLLATE NOCASE"""
         ).fetchall()
@@ -580,7 +589,7 @@ def accounts():
         snapshots = connection.execute(
             "SELECT account, date, amount, source FROM balance_snapshots ORDER BY date DESC"
         ).fetchall()
-        for account_id, name, owner in rows:
+        for account_id, name, owner, account_type in rows:
             names = {
                 name.casefold(),
                 *(alias.casefold() for alias in aliases.get(account_id, [])),
@@ -594,6 +603,7 @@ def accounts():
                     "id": account_id,
                     "name": name,
                     "owner": owner or "",
+                    "account_type": account_type or "",
                     "date": date_value,
                     "amount": amount,
                     "source": {
@@ -614,7 +624,95 @@ def accounts():
         error = "Unable to load accounts. Check the application logs for details."
     finally:
         connection.close()
-    return render_template("accounts.html", accounts=account_rows, error=error)
+    return render_template(
+        "accounts.html", accounts=account_rows, error=error, account_types=ACCOUNT_TYPES
+    )
+
+
+@app.post("/accounts/type")
+def save_account_type():
+    account_id = request.form.get("account_id", "")
+    account_type = request.form.get("account_type", "").strip()
+    if account_type and account_type not in ACCOUNT_TYPES:
+        abort(400)
+    connection = _connect()
+    try:
+        cursor = connection.execute(
+            "UPDATE accounts SET account_type=? WHERE id=?",
+            (account_type or None, account_id),
+        )
+        if cursor.rowcount != 1:
+            abort(404)
+        connection.commit()
+        flash("Account type saved.", "success")
+    finally:
+        connection.close()
+    return redirect(url_for("accounts"))
+
+
+@app.get("/retirement-forecast")
+def retirement_forecast_page():
+    error = None
+    result = None
+    chart = None
+    try:
+        raw_contribution = request.args.get("monthly_contribution", "0").strip()
+        monthly_contribution = float(raw_contribution)
+        if not math.isfinite(monthly_contribution) or monthly_contribution < 0:
+            raise ValueError
+        connection = _connect()
+        try:
+            accounts = connection.execute(
+                "SELECT id, name FROM accounts WHERE closed_date IS NULL AND account_type IN (?, ?, ?, ?)",
+                RETIREMENT_ACCOUNT_TYPES,
+            ).fetchall()
+            initial_balance = 0.0
+            for account_id, name in accounts:
+                match_names = [name]
+                match_names.extend(
+                    row[0] for row in connection.execute(
+                        "SELECT alias FROM account_aliases WHERE account_key=?", (account_id,)
+                    )
+                )
+                placeholders = ",".join("?" for _ in match_names)
+                latest = connection.execute(
+                    f"SELECT amount FROM balance_snapshots WHERE account COLLATE NOCASE IN ({placeholders}) ORDER BY date DESC LIMIT 1",
+                    match_names,
+                ).fetchone()
+                if latest:
+                    initial_balance += float(latest[0])
+        finally:
+            connection.close()
+        config = RetirementForecastConfig(
+            csv_path=str(Path(__file__).parent / "docs" / "example_returns_inflation.csv")
+        )
+        result = run_retirement_forecast(
+            config=config,
+            initial_balance=initial_balance,
+            monthly_contribution=monthly_contribution,
+        )
+        step = 12
+        indices = list(range(0, result.real_wealth.shape[1], step))
+        if indices[-1] != result.real_wealth.shape[1] - 1:
+            indices.append(result.real_wealth.shape[1] - 1)
+        chart = {
+            "ages": [config.current_age + index // 12 for index in indices],
+            "p5": [float(value) for value in np.percentile(result.real_wealth[:, indices], 5, axis=0)],
+            "p50": [float(value) for value in np.percentile(result.real_wealth[:, indices], 50, axis=0)],
+            "p95": [float(value) for value in np.percentile(result.real_wealth[:, indices], 95, axis=0)],
+        }
+    except ValueError:
+        error = "Enter a valid non-negative monthly contribution."
+    except Exception:
+        logger.exception("Failed to build retirement forecast")
+        error = "Unable to build retirement forecast. Check the application logs for details."
+    return render_template(
+        "retirement_forecast.html",
+        error=error,
+        result=result,
+        chart=chart,
+        monthly_contribution=request.args.get("monthly_contribution", "0"),
+    )
 
 
 @app.post("/accounts/owner")

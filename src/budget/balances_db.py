@@ -69,6 +69,8 @@ def _connect(db_path: str | os.PathLike[str] | None = None) -> sqlite3.Connectio
     }
     if "closed_date" not in account_columns:
         connection.execute("ALTER TABLE accounts ADD COLUMN closed_date TEXT")
+    if "account_type" not in account_columns:
+        connection.execute("ALTER TABLE accounts ADD COLUMN account_type TEXT")
     if "owner" in account_columns:
         connection.execute(
             """INSERT OR IGNORE INTO account_owners (account_id, owner)
@@ -198,7 +200,7 @@ def _connect(db_path: str | os.PathLike[str] | None = None) -> sqlite3.Connectio
         connection.execute(
             "ALTER TABLE balance_snapshots ADD COLUMN source TEXT NOT NULL DEFAULT 'manual'"
         )
-    connection.execute("PRAGMA user_version = 9")
+    connection.execute("PRAGMA user_version = 10")
     return connection
 
 

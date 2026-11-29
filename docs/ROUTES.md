@@ -7,6 +7,8 @@
 | `GET /transfers` | Page | Pair-matching suggestions, rejection/approval controls, and manually approved transfers that can be unmarked. |
 | `GET /rules` | Page | Category and categorization-rule editor. |
 | `GET /balances` | Page | Latest per-account balances and net-worth history; optional `source=manual | simplefin`. |
+| `GET /retirement-forecast` | Page | Monte Carlo retirement forecast using latest balances for accounts typed brokerage, 401k, roth_ira, or hsa. Accepts `monthly_contribution`. |
+| `POST /accounts/type` | Form action | Set or clear an account type used by the retirement forecast. |
 | `GET /report-problem` | Page | Review and submit a local problem report with browser and runtime context; accepts `error_id` from the server error page. |
 | `POST /report-problem` | Form action | Save a report under the app data directory; default `~/.local/share/budget/reports` or `BUDGET_REPORTS_DIR`. |
 | `GET /admin/reports`, `/admin/reports/<id>` | Page | List and inspect locally stored reports, including associated server stack traces. |
