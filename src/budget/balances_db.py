@@ -439,7 +439,42 @@ def get_balance_history(
         (date_value, name_map.get(account.casefold(), account), amount, source)
         for date_value, account, amount, source in rows
     ]
-    return pd.DataFrame(rows, columns=["Date", "Account", "Amount", "Source"])
+        # Classification of accounts by `account_type` now uses a fresh DB connection.
+    _class_conn = _connect(db_path)
+    try:
+        asset_types = {"checking", "savings", "brokerage", "retirement", "real_estate", "real estate", "investment"}
+        liability_types = {"credit", "credit_card", "credit card", "loan", "liability", "debt"}
+        account_type_map: dict[str, str | None] = {}
+        for acct_id, acct_name in _class_conn.execute("SELECT id, name FROM accounts").fetchall():
+            acct_type_row = _class_conn.execute(
+                "SELECT account_type FROM accounts WHERE id = ?",
+                (acct_id,)
+            ).fetchone()
+            account_type_map[acct_name] = acct_type_row[0] if acct_type_row else None
+
+        def classify(name: str) -> str:
+            typ = account_type_map.get(name)
+            if not typ:
+                return "Unclassified"
+            norm = typ.strip().lower().replace(" ", "_")
+            if norm in asset_types:
+                return "Asset"
+            if norm in liability_types:
+                return "Liability"
+            return "Unclassified"
+
+        classified_rows = [
+            (date_value, account, amount, source, classify(account))
+            for date_value, account, amount, source in rows
+        ]
+        result_df = pd.DataFrame(
+            classified_rows,
+            columns=["Date", "Account", "Amount", "Source", "Group"]
+        )
+    finally:
+        _class_conn.close()
+
+    return result_df
 
 
 def insert_simplefin_transactions(
