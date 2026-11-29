@@ -22,6 +22,7 @@ from budget.retirement_forecast import (
 )
 from budget.sheets import build_service, fetch_cells, get_balances_df, list_sheet_names
 from budget.simplefin import claim_setup_token, get_accounts, get_transactions
+from budget.utils import sort_key
 
 logger = logging.getLogger(__name__)
 
@@ -217,8 +218,10 @@ def main():
             forecast_config = replace(forecast_config, csv_path=args.csv_path)
 
         service: Resource = build_service(key_file)
-        sheet_names = list_sheet_names(service, spreadsheet_id, pattern=sheet_pattern)
-        sheet_names.sort()
+        sheet_names: list[str] = list_sheet_names(
+            service, spreadsheet_id, pattern=sheet_pattern
+        )
+        sheet_names.sort(key=sort_key)
         latest_sheet = sheet_names[-1] if sheet_names else None
         latest_budget = None
         if latest_sheet and cells_config:

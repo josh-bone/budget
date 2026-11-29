@@ -20,8 +20,7 @@ import traceback
 import uuid
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from dataclasses import dataclass
-from datetime import date
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -41,9 +40,10 @@ from budget.analyze import build_budget
 from budget.balances_db import _connect, get_balance_history
 from budget.categorizer import categorize_transaction, recategorize_all
 from budget.config import ConfigError, get_env, load_toml
+from budget.refunds import REFUND_MATCH_WINDOW_DAYS, suggest_refund_pairs
 from budget.sheets import build_service, fetch_cells, list_sheet_names
 from budget.transfers import suggest_transfer_pairs, transfer_pair_key
-from budget.refunds import suggest_refund_pairs, REFUND_MATCH_WINDOW_DAYS
+from budget.utils import sort_key
 
 load_dotenv()
 
@@ -137,15 +137,6 @@ _RESULT_TIMEOUT = max(1, int(os.environ.get("BUDGET_RESULT_TIMEOUT", 20)))
 # ── Helpers ────────────────────────────────────────────────────────────────────
 
 
-def _sort_key(sheet_name: str):
-    """Sort 'M/YYYY' tab names chronologically."""
-    try:
-        parts = sheet_name.split("/")
-        return (int(parts[1]), int(parts[0]))
-    except (IndexError, ValueError):
-        return (0, 0)
-
-
 # The functions below are retained for the CLI and the legacy month-detail
 # route. The Budget Overview route intentionally does not call them.
 def _fetch_one(
@@ -207,7 +198,7 @@ def _load_all_months_uncached(budget_cache) -> MonthLoadResult:
 
     service = build_service(key_file)
     sheet_names = list_sheet_names(service, spreadsheet_id, pattern=pattern)
-    sheet_names.sort(key=_sort_key)
+    sheet_names.sort(key=sort_key)
 
     logger.info(
         "Discovered %d sheet(s), fetching with %d workers...",
@@ -277,7 +268,7 @@ def _load_all_months_uncached(budget_cache) -> MonthLoadResult:
         executor.shutdown(wait=not failures, cancel_futures=True)
 
     # Re-sort after parallel completion (arrival order is non-deterministic)
-    result = dict(sorted(result.items(), key=lambda kv: _sort_key(kv[0])))
+    result = dict(sorted(result.items(), key=lambda kv: sort_key(kv[0])))
 
     if not failures:
         budget_cache.set(result)
@@ -466,7 +457,7 @@ def month_detail(month_slug: str):
         )
         failures = {} if isinstance(load_result, dict) else load_result.failures
         if failures:
-            failed_sheets = ", ".join(sorted(failures, key=_sort_key))
+            failed_sheets = ", ".join(sorted(failures, key=sort_key))
             warning = f"Some months could not be loaded: {failed_sheets}. Data may be incomplete."
         if sheet_name not in all_months:
             abort(404)

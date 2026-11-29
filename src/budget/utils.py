@@ -6,6 +6,15 @@ ACCOUNT_ABBREVIATIONS = {
 }
 
 
+def sort_key(sheet_name: str):
+    """Sort 'M/YYYY' tab names chronologically."""
+    try:
+        parts = sheet_name.split("/")
+        return (int(parts[1]), int(parts[0]))
+    except (IndexError, ValueError):
+        return (0, 0)
+
+
 def parse_money(value: object) -> float | None:
     """Parse a money value, accepting common currency and accounting notation."""
     if value is None:
