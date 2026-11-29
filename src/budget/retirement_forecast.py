@@ -55,10 +55,12 @@ class RetirementForecastConfig:
 
     @property
     def horizon_months(self) -> int:
+        """int: Total simulation horizon in months from current age to life expectancy."""
         return (self.life_expectancy - self.current_age) * 12
 
     @property
     def accumulation_months(self) -> int:
+        """int: Number of months of contributions from current age to retirement age."""
         return (self.retirement_age - self.current_age) * 12
 
 
@@ -79,6 +81,19 @@ class RetirementForecastResult:
 
 
 def load_historical_data(csv_path: str | Path) -> pd.DataFrame:
+    """Load and validate historical monthly returns and inflation data from a CSV file.
+
+    Args:
+        csv_path: Path to the CSV file containing ``date``, ``nominal_return``,
+            and ``inflation`` columns.
+
+    Returns:
+        A DataFrame sorted by ``date`` with missing-value rows dropped.
+
+    Raises:
+        FileNotFoundError: If ``csv_path`` does not exist.
+        ValueError: If required columns are missing or duplicate dates are found.
+    """
     path: Path = Path(csv_path)
     if not path.exists():
         raise FileNotFoundError(f"Historical returns file not found: {path}")
@@ -123,7 +138,23 @@ def block_bootstrap_paths(
     n_simulations: int,
     rng: np.random.Generator,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Return (returns_paths, inflation_paths), each shape (n_simulations, horizon_months)."""
+    """Generate block-bootstrapped return and inflation paths.
+
+    Args:
+        returns: 1D array of historical monthly nominal returns.
+        inflation: 1D array of historical monthly inflation rates.
+        horizon_months: Number of months to simulate per path.
+        block_length: Number of consecutive months per sampled block.
+        n_simulations: Number of simulation paths to generate.
+        rng: NumPy random generator instance.
+
+    Returns:
+        A tuple ``(returns_paths, inflation_paths)``, each with shape
+        ``(n_simulations, horizon_months)``.
+
+    Raises:
+        ValueError: If ``block_length`` exceeds the length of ``returns``.
+    """
     n = len(returns)
     if block_length > n:
         raise ValueError(
@@ -148,7 +179,22 @@ def build_contribution_schedule(
     horizon_months: int,
     inflation_paths: np.ndarray,
 ) -> np.ndarray:
-    """Return a contributions array with shape (n_simulations, horizon_months)."""
+    """Build a monthly contribution schedule across all simulation paths.
+
+    Args:
+        mode: Contribution mode, either ``"fixed"`` or ``"inflation_ramp"``.
+        monthly_amount: Base monthly contribution amount.
+        accumulation_months: Number of months during which contributions are made.
+        horizon_months: Total simulation horizon in months.
+        inflation_paths: Simulated monthly inflation rates with shape
+            ``(n_simulations, horizon_months)``.
+
+    Returns:
+        A contributions array with shape ``(n_simulations, horizon_months)``.
+
+    Raises:
+        ValueError: If ``mode`` is not ``"fixed"`` or ``"inflation_ramp"``.
+    """
     n_simulations = inflation_paths.shape[0]
     contributions = np.zeros((n_simulations, horizon_months))
 
@@ -175,7 +221,21 @@ def simulate_wealth(
     inflation_paths: np.ndarray,
     contributions: np.ndarray,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Return (nominal_wealth, real_wealth), each including the starting balance at month 0."""
+    """Simulate nominal and inflation-adjusted (real) wealth trajectories.
+
+    Args:
+        initial_balance: Starting portfolio balance at month 0.
+        returns_paths: Simulated monthly nominal returns with shape
+            ``(n_simulations, horizon_months)``.
+        inflation_paths: Simulated monthly inflation rates with shape
+            ``(n_simulations, horizon_months)``.
+        contributions: Monthly contributions with shape
+            ``(n_simulations, horizon_months)``.
+
+    Returns:
+        A tuple ``(nominal_wealth, real_wealth)``, each with shape
+        ``(n_simulations, horizon_months + 1)`` including month 0.
+    """
     n_simulations, horizon_months = returns_paths.shape
 
     nominal_wealth = np.empty((n_simulations, horizon_months + 1))
@@ -197,6 +257,17 @@ def summarize_terminal_wealth(
     terminal_real_wealth: np.ndarray,
     percentiles: Sequence[int] = (5, 10, 25, 50, 75, 90, 95),
 ) -> pd.DataFrame:
+    """Summarize terminal real wealth across specified percentiles.
+
+    Args:
+        terminal_real_wealth: 1D array of terminal real wealth values across
+            simulations.
+        percentiles: Sequence of percentile levels (0-100) to compute.
+
+    Returns:
+        A DataFrame indexed by ``percentile`` with formatted currency strings
+        in the ``real_terminal_wealth`` column.
+    """
     values: np.ndarray = np.percentile(terminal_real_wealth, percentiles)
     summary = pd.DataFrame(
         {
@@ -214,6 +285,16 @@ def probability_of_reaching_target(
     terminal_real_wealth: np.ndarray,
     target_real_balance: float,
 ) -> float:
+    """Compute the fraction of simulations that reach or exceed the target balance.
+
+    Args:
+        terminal_real_wealth: 1D array of terminal real wealth values across
+            simulations.
+        target_real_balance: Target real balance threshold.
+
+    Returns:
+        Estimated probability in ``[0.0, 1.0]`` of reaching the target.
+    """
     return float(np.mean(terminal_real_wealth >= target_real_balance))
 
 
@@ -230,6 +311,30 @@ def run_retirement_forecast(
     contribution_fields: Sequence[str] | None = None,
     summary_keys: Sequence[str] | None = None,
 ) -> RetirementForecastResult:
+    """Run the full Monte Carlo retirement forecast simulation.
+
+    Args:
+        config: Forecast configuration. Uses ``RetirementForecastConfig()`` if
+            omitted.
+        csv_path: Optional override for the historical returns CSV path.
+        initial_balance: Optional override for the starting retirement balance.
+        monthly_contribution: Optional override for the monthly contribution.
+        latest_budget: Optional budget mapping used to infer monthly
+            contributions when ``monthly_contribution`` is not provided.
+        balances_df: Optional balances DataFrame used to infer the initial
+            balance when ``initial_balance`` is not provided.
+        account_patterns: Substring patterns to match retirement account names.
+        contribution_patterns: Substring patterns to match retirement
+            contribution labels in ``latest_budget``.
+        contribution_fields: Exact label names to match retirement
+            contributions in ``latest_budget``.
+        summary_keys: Keys to check in ``latest_budget["summary"]`` for total
+            monthly contributions.
+
+    Returns:
+        A ``RetirementForecastResult`` containing simulated paths, summary
+        percentiles, target probability, and resolved inputs.
+    """
     config = config or RetirementForecastConfig()
     if csv_path is not None:
         config = replace(config, csv_path=csv_path)
@@ -304,11 +409,28 @@ def run_retirement_forecast(
 
 
 def _contains_any(text: str, needles: Sequence[str]) -> bool:
+    """Return whether ``text`` contains any non-empty needle (case-insensitive).
+
+    Args:
+        text: Haystack string to search.
+        needles: Substrings to look for.
+
+    Returns:
+        True if at least one non-empty needle appears in ``text``.
+    """
     lowered = text.lower()
     return any(needle.lower() in lowered for needle in needles if needle)
 
 
 def _find_account_column(df: pd.DataFrame) -> str | None:
+    """Find the first column name in ``df`` that represents an account name.
+
+    Args:
+        df: Balances DataFrame to inspect.
+
+    Returns:
+        The matching column name, or None if no account-like column is found.
+    """
     for column in df.columns:
         lowered = str(column).lower()
         if (
@@ -320,6 +442,14 @@ def _find_account_column(df: pd.DataFrame) -> str | None:
 
 
 def _find_amount_column(df: pd.DataFrame) -> str | None:
+    """Find the first column name in ``df`` that represents a monetary amount.
+
+    Args:
+        df: Balances DataFrame to inspect.
+
+    Returns:
+        The matching column name, or None if no amount-like column is found.
+    """
     for column in df.columns:
         lowered = str(column).lower()
         if lowered in {"amount", "balance", "value"} or "amount" in lowered:
@@ -328,7 +458,16 @@ def _find_amount_column(df: pd.DataFrame) -> str | None:
 
 
 def _coerce_amount_series(series: pd.Series) -> pd.Series:
+    """Parse a Series of monetary values into floats, coercing invalid entries to NaN.
+
+    Args:
+        series: Input Series containing numeric or formatted money values.
+
+    Returns:
+        A float-typed Series with unparseable values replaced by ``NaN``.
+    """
     def coerce(value: Any) -> float:
+        """Parse a single monetary value into a float, returning NaN on failure."""
         try:
             parsed = parse_money(value)
             return float(parsed) if parsed is not None else float("nan")
@@ -344,11 +483,21 @@ def get_total_retirement_savings_balance(
     account_patterns: Sequence[str] | None = None,
     db_path: str | None = None,
 ) -> float:
-    """
-    Resolve the current retirement balance from the latest SQLite snapshot.
+    """Resolve the current retirement balance from the latest SQLite snapshot.
 
     ``balances_df`` is accepted as an explicit data override. If the database
     has no snapshots, the notebook's current hard-coded value is used.
+
+    Args:
+        balances_df: Optional DataFrame of account balances. If omitted,
+            balances are loaded from SQLite via ``get_balance_history``.
+        account_patterns: Substring patterns used to filter retirement accounts.
+            Defaults to ``DEFAULT_BALANCE_PATTERNS``.
+        db_path: Optional path to the SQLite balances database.
+
+    Returns:
+        Total matched retirement savings balance, or ``DEFAULT_INITIAL_BALANCE``
+        if no usable balance data is available.
     """
     account_patterns = tuple(account_patterns or DEFAULT_BALANCE_PATTERNS)
 
@@ -392,6 +541,16 @@ def get_total_retirement_savings_balance(
 
 
 def _iter_budget_rows(latest_budget: Mapping[str, Any]):
+    """Yield ``(section_name, row)`` pairs for non-summary sections of a budget.
+
+    Args:
+        latest_budget: Budget mapping containing section names mapped to lists
+            of row mappings.
+
+    Yields:
+        Tuples of ``(section_name, row)`` for each mapping row outside
+        ``"summary"``.
+    """
     for section_name, rows in latest_budget.items():
         if section_name == "summary":
             continue
@@ -408,12 +567,23 @@ def get_current_retirement_savings_contributions(
     contribution_fields: Sequence[str] | None = None,
     summary_keys: Sequence[str] | None = None,
 ) -> float:
-    """
-    Resolve monthly retirement contributions from the latest budget.
+    """Resolve monthly retirement contributions from the latest budget.
 
     The helper looks for a dedicated summary field first, then scans budget
     section rows for matching labels. If nothing can be resolved, it falls back
     to the notebook's current hard-coded value.
+
+    Args:
+        latest_budget: Optional budget mapping to inspect.
+        contribution_patterns: Substring patterns to match against row labels.
+            Defaults to ``DEFAULT_CONTRIBUTION_PATTERNS``.
+        contribution_fields: Exact row label names to match.
+        summary_keys: Keys to check in ``latest_budget["summary"]`` before
+            scanning individual rows.
+
+    Returns:
+        Resolved monthly retirement contribution amount, or
+        ``DEFAULT_MONTHLY_CONTRIBUTION`` if no match is found.
     """
     contribution_patterns = tuple(
         contribution_patterns or DEFAULT_CONTRIBUTION_PATTERNS

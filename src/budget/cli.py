@@ -28,6 +28,11 @@ logger = logging.getLogger(__name__)
 
 
 def build_args():
+    """Parse and return command-line arguments for the budget CLI.
+
+    Returns:
+        argparse.Namespace: Parsed CLI arguments and subcommand options.
+    """
     parser = argparse.ArgumentParser(
         description="Fetch budget data from Google Sheets or run the retirement forecast."
     )
@@ -118,6 +123,11 @@ def build_args():
 
 
 def handle_claim(setup_token) -> None:
+    """Claim a SimpleFIN setup token and print the resulting access URL.
+
+    Args:
+        setup_token: One-time SimpleFIN setup token string.
+    """
     access_url = claim_setup_token(setup_token)
     print("SimpleFIN access URL (store it securely as SIMPLEFIN_ACCESS_URL):")
     print(access_url)
@@ -126,6 +136,11 @@ def handle_claim(setup_token) -> None:
 
 
 def handle_simplefin_cmd(args) -> None:
+    """Handle the `simplefin` and `snapshot` CLI subcommands.
+
+    Args:
+        args: Parsed CLI arguments namespace.
+    """
     accounts = get_accounts(include_unmapped=bool(getattr(args, "list_raw_ids", False)))
     if args.command == "snapshot":
         # A daily fetch is a snapshot of what SimpleFIN returned today.
@@ -153,6 +168,12 @@ def handle_simplefin_cmd(args) -> None:
 
 
 def handle_balance_import(key_file, spreadsheet_id) -> None:
+    """Import historical balances from Google Sheets into SQLite.
+
+    Args:
+        key_file: Path to the Google service account key JSON file.
+        spreadsheet_id: ID of the target Google Spreadsheet.
+    """
     logger.info("Fetching balance history from Google Sheets...")
     service: Resource = build_service(key_file)
     balances = get_balances_df(service, spreadsheet_id)
@@ -163,6 +184,16 @@ def handle_balance_import(key_file, spreadsheet_id) -> None:
 def handle_retirement_forecast(
     args, spreadsheet_id, key_file, sheet_pattern, cells_config, summary_config
 ) -> None:
+    """Run and display the retirement Monte Carlo forecast.
+
+    Args:
+        args: Parsed CLI arguments namespace.
+        spreadsheet_id: ID of the target Google Spreadsheet.
+        key_file: Path to the Google service account key JSON file.
+        sheet_pattern: Optional regex pattern for filtering sheet names.
+        cells_config: Mapping of budget sections to cell reference mappings.
+        summary_config: Configuration dictionary for budget summary calculations.
+    """
     forecast_config = RetirementForecastConfig()
     if args.csv_path:
         forecast_config = replace(forecast_config, csv_path=args.csv_path)
@@ -236,6 +267,18 @@ def handle_retirement_forecast(
 def handle_sheet(
     cells_config, key_file, spreadsheet_id, sheet_pattern, summary_config
 ) -> None:
+    """Fetch and print monthly budget data from matching Google Sheets.
+
+    Args:
+        cells_config: Mapping of budget sections to cell reference mappings.
+        key_file: Path to the Google service account key JSON file.
+        spreadsheet_id: ID of the target Google Spreadsheet.
+        sheet_pattern: Optional regex pattern for filtering sheet names.
+        summary_config: Configuration dictionary for budget summary calculations.
+
+    Raises:
+        ConfigError: If no cell sections or cell references are configured.
+    """
     if not cells_config:
         raise ConfigError("Error: no [cells.*] sections found in config.toml")
 
@@ -267,6 +310,11 @@ def handle_sheet(
 
 
 def main():
+    """Entry point for the budget CLI application.
+
+    Raises:
+        ConfigError: If an unknown command is specified.
+    """
     args = build_args()
 
     logging.basicConfig(level=getattr(logging, args.log_level.upper()))

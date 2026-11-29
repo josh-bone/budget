@@ -28,6 +28,15 @@ SCOPES = ["https://www.googleapis.com/auth/spreadsheets.readonly"]
 
 
 def build_service(key_file: str, timeout: int = 15) -> Resource:
+    """Build an authenticated Google Sheets API service.
+
+    Args:
+        key_file: Path to the service account JSON key file.
+        timeout: Socket timeout in seconds for HTTP requests. Defaults to 15.
+
+    Returns:
+        An authorized Google Sheets API v4 Resource.
+    """
     creds = service_account.Credentials.from_service_account_file(
         key_file, scopes=SCOPES
     )
@@ -36,8 +45,16 @@ def build_service(key_file: str, timeout: int = 15) -> Resource:
 
 
 def get_balances_df(service: Resource, spreadsheet_id: str) -> pd.DataFrame:
-    """
-    Just returns whatever is in the 'Balances' sheet without much modification.
+    """Fetch the 'Balances' sheet as a DataFrame.
+
+    Args:
+        service: Authorized Google Sheets API Resource.
+        spreadsheet_id: ID of the Google Spreadsheet.
+
+    Returns:
+        A DataFrame containing the contents of the 'Balances' sheet, or an
+        empty DataFrame if the sheet has no values. If an 'Amount' column is
+        present, its values are parsed as floats (or None on parse failure).
     """
     sheet = "Balances"
     response = (
@@ -72,9 +89,16 @@ def get_balances_df(service: Resource, spreadsheet_id: str) -> pd.DataFrame:
 def list_sheet_names(
     service: Resource, spreadsheet_id: str, pattern: str | None = None
 ) -> list[str]:
-    """
-    Return all tab names in the spreadsheet.
-    If pattern is provided, only return tabs whose names match the regex.
+    """Return tab names in the spreadsheet, optionally filtered by regex.
+
+    Args:
+        service: Authorized Google Sheets API Resource.
+        spreadsheet_id: ID of the Google Spreadsheet.
+        pattern: Optional regular expression pattern. If provided, only tab
+            names that fully match the pattern are returned.
+
+    Returns:
+        List of matching sheet tab names.
     """
     meta = service.spreadsheets().get(spreadsheetId=spreadsheet_id).execute()
     names = [s["properties"]["title"] for s in meta["sheets"]]
@@ -85,10 +109,26 @@ def list_sheet_names(
 
 
 def parse_value(v: str | None) -> float | None:
+    """Parse a monetary string value into a float.
+
+    Args:
+        v: Raw cell value string or None.
+
+    Returns:
+        Parsed float value, or None if the input is empty or None.
+    """
     return parse_money(v)
 
 
 def _parse_money_or_na(value: object) -> float | None:
+    """Parse a monetary value into a float, returning None on ValueError.
+
+    Args:
+        value: Raw cell value to parse.
+
+    Returns:
+        Parsed float value, or None if parsing raises ValueError.
+    """
     try:
         return parse_money(value)
     except ValueError:
@@ -98,7 +138,18 @@ def _parse_money_or_na(value: object) -> float | None:
 def fetch_cells(
     service: Resource, spreadsheet_id: str, sheet: str, cell_refs: list[str]
 ) -> dict[str, float | None]:
-    """Fetch a list of individual cell references in a single batch request."""
+    """Fetch a list of individual cell references in a single batch request.
+
+    Args:
+        service: Authorized Google Sheets API Resource.
+        spreadsheet_id: ID of the Google Spreadsheet.
+        sheet: Name of the sheet tab to read from.
+        cell_refs: List of A1-notation cell references (e.g. ['B2', 'C5']).
+
+    Returns:
+        Dictionary mapping each cell reference to its parsed float value, or
+        None if the cell is empty or missing.
+    """
     quoted_sheet = "'" + sheet.replace("'", "''") + "'"
     ranges = [f"{quoted_sheet}!{ref}" for ref in cell_refs]
     result = (

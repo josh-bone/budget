@@ -9,7 +9,19 @@ TRANSFER_MATCH_WINDOW_DAYS = 10
 
 
 def transfer_pair_key(source: dict, candidate: dict) -> tuple[str, str, str, str]:
-    """Return a stable, account/transaction ordered key for a pair."""
+    """Return a stable, account/transaction ordered key for a pair.
+
+    Args:
+        source: First transaction dictionary containing ``account_id`` and
+            ``transaction_id``.
+        candidate: Second transaction dictionary containing ``account_id`` and
+            ``transaction_id``.
+
+    Returns:
+        A 4-tuple ``(account_id_a, transaction_id_a, account_id_b,
+        transaction_id_b)`` ordered lexicographically by ``(account_id,
+        transaction_id)``.
+    """
     first = (str(source["account_id"]), str(source["transaction_id"]))
     second = (str(candidate["account_id"]), str(candidate["transaction_id"]))
     first, second = sorted((first, second))
@@ -25,6 +37,19 @@ def suggest_transfer_pairs(
     accounts, and dates within ``window_days``. Transactions that are pending,
     manually categorized, or undated are excluded. Ambiguous transactions keep
     all matching partners in the returned list.
+
+    Args:
+        connection: SQLite database connection containing ``transactions``,
+            ``accounts``, and optionally ``transfer_rejections`` tables.
+        window_days: Maximum number of days allowed between paired
+            transactions. Defaults to ``TRANSFER_MATCH_WINDOW_DAYS``.
+
+    Returns:
+        A list of dictionaries, each containing ``source`` (debit transaction),
+        ``candidate`` (credit transaction), and ``days_apart``.
+
+    Raises:
+        ValueError: If ``window_days`` is negative.
     """
     if window_days is None:
         window_days = TRANSFER_MATCH_WINDOW_DAYS

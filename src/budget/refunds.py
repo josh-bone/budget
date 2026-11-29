@@ -10,7 +10,21 @@ REFUND_MATCH_WINDOW_DAYS = 180
 def suggest_refund_pairs(
     connection: sqlite3.Connection, *, window_days: int = REFUND_MATCH_WINDOW_DAYS
 ) -> list[dict]:
-    """Return all exact amount, earlier purchase candidates without mutation."""
+    """Return all exact amount, earlier purchase candidates without mutation.
+
+    Args:
+        connection: SQLite database connection containing transactions,
+            accounts, categories, and refunds tables.
+        window_days: Maximum number of days between the purchase and refund
+            dates. Defaults to REFUND_MATCH_WINDOW_DAYS.
+
+    Returns:
+        A list of candidate pair dictionaries, each containing ``purchase``,
+        ``refund``, and ``days_apart`` keys.
+
+    Raises:
+        ValueError: If ``window_days`` is negative.
+    """
     if window_days < 0:
         raise ValueError("window_days must be non-negative")
     rows = connection.execute(

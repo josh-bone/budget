@@ -7,7 +7,18 @@ from typing import Any
 
 
 def _matches(conditions: Mapping[str, Any], transaction: Mapping[str, Any]) -> bool:
-    """Return whether a transaction satisfies the supported v1 conditions."""
+    """Return whether a transaction satisfies the supported v1 conditions.
+
+    Args:
+        conditions: Rule conditions mapping containing ``rules`` and an optional
+            ``match_type`` (``"ALL"`` or ``"ANY"``).
+        transaction: Transaction mapping containing fields such as
+            ``description`` and ``amount``.
+
+    Returns:
+        ``True`` if the transaction satisfies the conditions, ``False``
+        otherwise.
+    """
     rules = conditions.get("rules")
     if not isinstance(rules, list) or not rules:
         return False
@@ -46,7 +57,19 @@ def _matches(conditions: Mapping[str, Any], transaction: Mapping[str, Any]) -> b
 def categorize_transaction(
     connection: sqlite3.Connection, transaction: Mapping[str, Any]
 ) -> tuple[int | None, int | None]:
-    """Find the first matching active rule, respecting manual overrides."""
+    """Find the first matching active rule, respecting manual overrides.
+
+    Args:
+        connection: SQLite database connection.
+        transaction: Transaction mapping containing ``description``,
+            ``amount``, and optional ``is_manual_category``, ``category_id``,
+            and ``rule_id`` fields.
+
+    Returns:
+        A tuple of ``(category_id, rule_id)`` for the first matching active
+        rule, the existing values if manually categorized, or ``(None, None)``
+        if no rule matches.
+    """
     if transaction.get("is_manual_category", 0):
         return transaction.get("category_id"), transaction.get("rule_id")
     rules = connection.execute(
@@ -64,7 +87,14 @@ def categorize_transaction(
 
 
 def categorize_unassigned(connection: sqlite3.Connection) -> int:
-    """Apply rules to all non-manual rows and return rows whose category changed."""
+    """Apply rules to all non-manual rows and return rows whose category changed.
+
+    Args:
+        connection: SQLite database connection.
+
+    Returns:
+        The number of transaction rows updated.
+    """
     rows = connection.execute(
         "SELECT account_id, transaction_id, description, amount, category_id, rule_id, "
         "is_manual_category FROM transactions WHERE is_manual_category = 0"
@@ -100,5 +130,12 @@ def categorize_unassigned(connection: sqlite3.Connection) -> int:
 
 
 def recategorize_all(connection: sqlite3.Connection) -> int:
-    """Re-evaluate all non-manual transactions and return changed row count."""
+    """Re-evaluate all non-manual transactions and return changed row count.
+
+    Args:
+        connection: SQLite database connection.
+
+    Returns:
+        The number of transaction rows updated.
+    """
     return categorize_unassigned(connection)

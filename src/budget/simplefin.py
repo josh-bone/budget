@@ -30,7 +30,15 @@ logger = logging.getLogger(__name__)
 
 
 def _daily_request_limit() -> int:
-    """Return the configured per-database daily request cap."""
+    """Return the configured per-database daily request cap.
+
+    Returns:
+        The positive integer daily request limit.
+
+    Raises:
+        SimpleFINError: If ``SIMPLEFIN_DAILY_REQUEST_LIMIT`` is not a positive
+            integer.
+    """
     raw_limit = os.environ.get("SIMPLEFIN_DAILY_REQUEST_LIMIT")
     if raw_limit is None:
         return _DEFAULT_DAILY_REQUEST_LIMIT
@@ -46,6 +54,16 @@ def _daily_request_limit() -> int:
 
 
 def _request_error(action: str, exc: Exception) -> SimpleFINError:
+    """Convert a requests exception into a sanitized ``SimpleFINError``.
+
+    Args:
+        action: Short description of the SimpleFIN operation (e.g. ``"claim"``).
+        exc: The exception raised by ``requests``.
+
+    Returns:
+        A ``SimpleFINError`` with a user-facing message that avoids leaking
+        credentials or URLs.
+    """
     if isinstance(exc, requests.Timeout):
         return SimpleFINError(
             f"SimpleFIN {action} request timed out.\nIf your VPN is on, turn it off and try again."
@@ -60,7 +78,18 @@ def _request_error(action: str, exc: Exception) -> SimpleFINError:
 
 
 def claim_setup_token(setup_token: str) -> str:
-    """Claim a base64-encoded one-time setup token and return its access URL."""
+    """Claim a base64-encoded one-time setup token and return its access URL.
+
+    Args:
+        setup_token: Base64-encoded HTTPS claim URL provided by SimpleFIN.
+
+    Returns:
+        The claimed HTTPS access URL.
+
+    Raises:
+        SimpleFINError: If the setup token is invalid, the claim request fails,
+            or SimpleFIN returns an invalid access URL.
+    """
     try:
         claim_url = base64.b64decode(setup_token, validate=True).decode("utf-8").strip()
         parsed = urlsplit(claim_url)
@@ -95,8 +124,25 @@ def get_accounts(
 
     If ``access_url`` is omitted, it is read from ``SIMPLEFIN_ACCESS_URL``.
     Account ids are translated to app display names using ``[simplefin.accounts]``
-    in config.toml. Unmapped accounts are warned about and skipped. ``account_names``
-    can be supplied to override the config mapping.
+    in config.toml. Unmapped accounts are warned about and skipped unless
+    ``include_unmapped`` is true. ``account_names`` can be supplied to override
+    the config mapping.
+
+    Args:
+        access_url: SimpleFIN access URL. Defaults to ``SIMPLEFIN_ACCESS_URL``.
+        account_names: Optional mapping of SimpleFIN account ids to display
+            names. Defaults to ``[simplefin.accounts]`` from ``config.toml``.
+        include_unmapped: Whether to include accounts not present in
+            ``account_names``.
+
+    Returns:
+        A list of normalized account dictionaries containing ``id``, ``name``,
+        ``balance``, ``balance_timestamp``, and ``date``.
+
+    Raises:
+        SimpleFINError: If the access URL is invalid, the daily request limit
+            is reached, the HTTP request fails, or the response is malformed or
+            reports account errors.
     """
     if access_url is None:
         access_url = get_env("SIMPLEFIN_ACCESS_URL")
@@ -195,6 +241,26 @@ def get_transactions(
     The end date is exclusive as required by SimpleFIN. Longer windows are
     fetched in consecutive 90-day chunks to stay within Bridge's per-request
     limit.
+
+    Args:
+        access_url: SimpleFIN access URL. Defaults to ``SIMPLEFIN_ACCESS_URL``.
+        account_names: Optional mapping of SimpleFIN account ids to display
+            names. Defaults to ``[simplefin.accounts]`` from ``config.toml``.
+        account_owners: Optional mapping of SimpleFIN account ids to owner
+            names. Defaults to ``[simplefin.account_owners]`` from
+            ``config.toml``.
+        start_date: Inclusive start date of the window. Defaults to 90 days
+            before ``end_date``.
+        end_date: Exclusive end date of the window. Defaults to tomorrow.
+
+    Returns:
+        A list of normalized account dictionaries containing ``id``, ``name``,
+        ``owner``, and ``transactions``.
+
+    Raises:
+        SimpleFINError: If the date window or access URL is invalid, the daily
+            request limit is reached, the HTTP request fails, or the response
+            is malformed or reports account errors.
     """
     if access_url is None:
         access_url = get_env("SIMPLEFIN_ACCESS_URL")
