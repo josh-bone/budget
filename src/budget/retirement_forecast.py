@@ -23,7 +23,7 @@ from budget.utils import parse_money
 logger = logging.getLogger(__name__)
 
 DEFAULT_CSV_PATH = "docs/example_returns_inflation.csv"
-DEFAULT_CURRENT_AGE = 27
+DEFAULT_CURRENT_AGE = 30
 DEFAULT_RETIREMENT_AGE = 65
 DEFAULT_LIFE_EXPECTANCY = 90
 DEFAULT_BLOCK_LENGTH_MONTHS = 24
@@ -78,7 +78,7 @@ class RetirementForecastResult:
     monthly_contribution: float
 
 
-def load_historical_data(csv_path: str) -> pd.DataFrame:
+def load_historical_data(csv_path: str | Path) -> pd.DataFrame:
     path: Path = Path(csv_path)
     if not path.exists():
         raise FileNotFoundError(f"Historical returns file not found: {path}")
