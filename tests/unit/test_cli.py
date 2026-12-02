@@ -100,14 +100,16 @@ def test_retirement_forecast_command_with_all_options(monkeypatch, capsys, tmp_p
         patch("budget.cli.get_env", side_effect=["key.json", "sheet_id"]),
         patch("budget.cli.load_toml", return_value=config),
         patch("budget.cli.build_service", return_value="svc"),
-        patch("budget.cli.list_sheet_names", return_value=["2026-01", "2026-02"]),
+        patch(
+            "budget.cli.list_sheet_names", return_value=["1/2026", "12/2025", "2/2026"]
+        ),
         patch("budget.cli.fetch_cells", return_value={"B2": 5000.0}) as fetch,
         patch("budget.cli.build_budget", return_value={"summary": {}}),
         patch("budget.cli.run_retirement_forecast", return_value=fake_result) as run_fc,
     ):
         main()
 
-    fetch.assert_called_once_with("svc", "sheet_id", "2026-02", ["B2"])
+    fetch.assert_called_once_with("svc", "sheet_id", "2/2026", ["B2"])
     kwargs = run_fc.call_args.kwargs
     assert kwargs["config"].csv_path == str(csv_path)
     assert kwargs["initial_balance"] == 100000.0
@@ -141,7 +143,7 @@ def test_run_retirement_forecast_cli_without_sheets_or_optional_args(capsys):
     )
     with (
         patch("budget.cli.build_service", return_value="svc"),
-        patch("budget.cli.list_sheet_names", return_value=["2026-01"]),
+        patch("budget.cli.list_sheet_names", return_value=["1/2026"]),
         patch("budget.cli.run_retirement_forecast", return_value=fake_result) as run_fc,
     ):
         run_retirement_forecast_cli(
@@ -154,6 +156,31 @@ def test_run_retirement_forecast_cli_without_sheets_or_optional_args(capsys):
     assert kwargs["monthly_contribution"] is None
     assert kwargs["account_patterns"] is None
     assert "RETIREMENT FORECAST" in capsys.readouterr().out
+
+
+def test_run_retirement_forecast_cli_raises_config_error_on_malformed_sheet_name():
+    args = SimpleNamespace(
+        csv_path=None,
+        initial_balance=None,
+        monthly_contribution=None,
+        account_patterns=None,
+        contribution_patterns=None,
+        contribution_fields=None,
+        summary_keys=None,
+    )
+    with (
+        patch("budget.cli.build_service", return_value="svc"),
+        patch("budget.cli.list_sheet_names", return_value=["1/2026", "Summary"]),
+        patch("budget.cli.fetch_cells") as fetch,
+        patch("budget.cli.run_retirement_forecast") as run_fc,
+        pytest.raises(ConfigError, match="sheet_pattern"),
+    ):
+        run_retirement_forecast_cli(
+            args, "sheet_id", "key.json", None, {"income": {"Salary": "B2"}}, {}
+        )
+
+    fetch.assert_not_called()
+    run_fc.assert_not_called()
 
 
 def test_main_unknown_command_raises_config_error(monkeypatch):

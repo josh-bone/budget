@@ -5,6 +5,8 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+import pytest
+
 _APP_PATH = Path(__file__).resolve().parents[2] / "app.py"
 _APP_SPEC = importlib.util.spec_from_file_location("budget_web_app", _APP_PATH)
 assert _APP_SPEC is not None and _APP_SPEC.loader is not None
@@ -262,16 +264,69 @@ def test_report_form_and_server_error_link_include_associated_context():
     assert b"Traceback" in form.data
 
 
-def test_sort_key_orders_month_tabs_and_places_invalid_names_first():
-    names = ["2/2025", "12/2024", "12/2025", "not-a-month", "1/2025"]
+def test_sort_key_orders_month_tabs_and_rejects_invalid_names():
+    names = ["2/2025", "12/2024", "12/2025", "1/2025"]
 
     assert sorted(names, key=web_app.sort_key) == [
-        "not-a-month",
         "12/2024",
         "1/2025",
         "2/2025",
         "12/2025",
     ]
+    with pytest.raises(ValueError, match="Invalid sheet name"):
+        web_app.sort_key("not-a-month")
+
+
+def test_load_all_months_uncached_rejects_malformed_sheet_names(monkeypatch):
+    from budget.cache import budget_cache
+
+    monkeypatch.setattr(web_app, "get_env", lambda key: "val")
+    monkeypatch.setattr(
+        web_app,
+        "load_toml",
+        lambda: {"cells": {"income": {"Salary": "B2"}}, "summary": {}},
+    )
+    monkeypatch.setattr(web_app, "build_service", lambda key_file: "svc")
+    monkeypatch.setattr(
+        web_app,
+        "list_sheet_names",
+        lambda service, spreadsheet_id, pattern=None: ["1/2026", "Balances"],
+    )
+    fetch_called = False
+
+    def fail_fetch(*args, **kwargs):
+        nonlocal fetch_called
+        fetch_called = True
+
+    monkeypatch.setattr(web_app, "fetch_cells", fail_fetch)
+    with pytest.raises(web_app.ConfigError, match="sheet_pattern"):
+        web_app._load_all_months_uncached(budget_cache)
+    assert not fetch_called
+
+
+def test_month_detail_handles_invalid_failure_sheet_names_in_warning(monkeypatch):
+    monkeypatch.setattr(
+        web_app,
+        "load_all_months",
+        lambda: web_app.MonthLoadResult(
+            months={
+                "1/2026": {
+                    "summary": {
+                        "net_income": None,
+                        "total_expenses": None,
+                        "diff": None,
+                    },
+                    "income": [],
+                }
+            },
+            failures={"Summary": "Fetch failed", "2/2026": "Timed out"},
+        ),
+    )
+    monkeypatch.setitem(web_app.app.config, "TESTING", True)
+    response = web_app.app.test_client().get("/month/1/2026")
+
+    assert response.status_code == 200
+    assert b"Some months could not be loaded: 2/2026, Summary." in response.data
 
 
 def test_build_trends_aggregates_values_and_ignores_missing_totals():

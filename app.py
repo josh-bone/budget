@@ -53,7 +53,7 @@ from budget.retirement_forecast import (
 )
 from budget.sheets import build_service, fetch_cells, list_sheet_names
 from budget.transfers import suggest_transfer_pairs, transfer_pair_key
-from budget.utils import sort_key
+from budget.utils import sort_key, sort_sheet_names
 
 load_dotenv()
 
@@ -209,8 +209,9 @@ def _load_all_months_uncached(budget_cache: BudgetCache) -> MonthLoadResult:
     )
 
     service: Resource = build_service(key_file)
-    sheet_names = list_sheet_names(service, spreadsheet_id, pattern=pattern)
-    sheet_names.sort(key=sort_key)
+    sheet_names = sort_sheet_names(
+        list_sheet_names(service, spreadsheet_id, pattern=pattern)
+    )
 
     logger.info(
         "Discovered %d sheet(s), fetching with %d workers...",
@@ -471,7 +472,10 @@ def month_detail(month_slug: str):
         )
         failures = {} if isinstance(load_result, dict) else load_result.failures
         if failures:
-            failed_sheets = ", ".join(sorted(failures, key=sort_key))
+            try:
+                failed_sheets = ", ".join(sorted(failures, key=sort_key))
+            except ValueError:
+                failed_sheets = ", ".join(sorted(failures))
             warning = f"Some months could not be loaded: {failed_sheets}. Data may be incomplete."
         if sheet_name not in all_months:
             abort(404)

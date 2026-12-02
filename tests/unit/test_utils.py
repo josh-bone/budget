@@ -2,7 +2,14 @@ from datetime import date, datetime
 
 import pytest
 
-from budget.utils import as_date, normalize_account_name, parse_money
+from budget.exceptions import ConfigError
+from budget.utils import (
+    as_date,
+    normalize_account_name,
+    parse_money,
+    sort_key,
+    sort_sheet_names,
+)
 
 
 @pytest.mark.parametrize(
@@ -72,3 +79,50 @@ def test_as_date_invalid_string_raises(value):
 def test_as_date_invalid_type_raises(value):
     with pytest.raises(TypeError, match="Expected date, datetime, or str"):
         as_date(value)
+
+
+def test_sort_key_orders_chronologically():
+    names = ["2/2025", "12/2024", "12/2025", "1/2025", "01/2026"]
+    assert sorted(names, key=sort_key) == [
+        "12/2024",
+        "1/2025",
+        "2/2025",
+        "12/2025",
+        "01/2026",
+    ]
+
+
+@pytest.mark.parametrize(
+    "sheet_name",
+    [
+        "",
+        "not-a-month",
+        "Balances",
+        "2026-01",
+        "1/2025/extra",
+        "0/2025",
+        "13/2025",
+        "-1/2025",
+        "+1/2025",
+        "1/25",
+        "1/0000",
+        "1/2025\n",
+        " 1/2025",
+        None,
+    ],
+)
+def test_sort_key_rejects_malformed_sheet_names(sheet_name):
+    with pytest.raises(ValueError, match="Invalid sheet name"):
+        sort_key(sheet_name)
+
+
+def test_sort_sheet_names_sorts_valid_and_raises_config_error_on_invalid():
+    assert sort_sheet_names(["12/2025", "1/2026", "2/2025"]) == [
+        "2/2025",
+        "12/2025",
+        "1/2026",
+    ]
+    assert sort_sheet_names([]) == []
+
+    with pytest.raises(ConfigError, match="sheet_pattern"):
+        sort_sheet_names(["1/2026", "Summary"])
